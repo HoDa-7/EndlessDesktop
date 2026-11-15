@@ -1,0 +1,13 @@
+
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+.vs/
+settings.json
+settings.json.bak
+layout.json
+log.txt
+Images/
+Thumbs.db
+.DS_Store
