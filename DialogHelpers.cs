@@ -16,8 +16,8 @@ internal static class DialogHelpers
     private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint winIni);
     private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
 
-    /// РЎРёСЃС‚РµРјРЅР°СЏ РЅР°СЃС‚СЂРѕР№РєР° В«СѓРјРµРЅСЊС€РёС‚СЊ РґРІРёР¶РµРЅРёРµВ» (Windows В«РђРЅРёРјР°С†РёСЏ СЌР»РµРјРµРЅС‚РѕРІ СѓРїСЂР°РІР»РµРЅРёСЏВ»).
-    /// РЎС‡РёС‚С‹РІР°РµС‚СЃСЏ РїСЂРё РїРµСЂРІРѕРј РѕР±СЂР°С‰РµРЅРёРё; РµСЃР»Рё РЅР°СЃС‚СЂРѕР№РєР° РЅРµРґРѕСЃС‚СѓРїРЅР° вЂ” Р°РЅРёРјР°С†РёРё СЂР°Р·СЂРµС€РµРЅС‹.
+    /// Системная настройка «уменьшить движение» (Windows «Анимация элементов управления»).
+    /// Считывается при первом обращении; если настройка недоступна — анимации разрешены.
     private static bool? _reduceMotion;
     public static bool ReduceMotion
     {
@@ -53,7 +53,7 @@ internal static class DialogHelpers
         old?.Dispose();
     }
 
-    /// РџРѕСЏРІР»РµРЅРёРµ РґРёР°Р»РѕРіР°: РїР»Р°РІРЅРѕРµ РїСЂРѕСЏРІР»РµРЅРёРµ Рё Р»С‘РіРєРёР№ РїРѕРґСЉС‘Рј СЃРЅРёР·Сѓ (в‰€200 РјСЃ, РєСЂРёРІР°СЏ Р·Р°РјРµРґР»РµРЅРёСЏ).
+    /// Появление диалога: плавное проявление и лёгкий подъём снизу (≈200 мс, кривая замедления).
     public static void EnableFadeIn(Form form)
     {
         if (ReduceMotion) { form.Opacity = 1; return; }

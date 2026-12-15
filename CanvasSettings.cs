@@ -448,11 +448,15 @@ public class CanvasSettings
         s.WeatherCity ??= "";
         s.MarketplaceUrl = (s.MarketplaceUrl ?? "").Trim();
         if (float.IsNaN(s.Zoom) || float.IsInfinity(s.Zoom)) s.Zoom = 1f;
-        s.Zoom = Math.Clamp(s.Zoom, UiConstants.ZoomMin, UiConstants.ZoomMax);
+        s.Zoom = UiConstants.SafeZoom(s.Zoom);
         if (float.IsNaN(s.PanX) || float.IsInfinity(s.PanX)) s.PanX = 0;
         if (float.IsNaN(s.PanY) || float.IsInfinity(s.PanY)) s.PanY = 0;
-        foreach (var w in s.Widgets) { w.W = Math.Max(60, w.W); w.H = Math.Max(40, w.H); }
+        foreach (var w in s.Widgets) { w.W = SafeSize(w.W); w.H = SafeSize(w.H); }
     }
+
+    /// Инвариант размера: только «> 0», без искусственных минимумов.
+    private static float SafeSize(float v)
+        => float.IsNaN(v) || float.IsInfinity(v) || v < 0.5f ? 0.5f : v;
 
     /// Часы/погода/система стали модами: старые виджеты получают ModId и дальше рисуются модом.
     private static void MigrateBuiltinWidgets(CanvasSettings s)
@@ -572,4 +576,21 @@ public class CanvasSettings
     }
 }
 
-public static class UiConstants { public const float ZoomMin = 0.05f; public const float ZoomMax = 5.0f; }
+/// Общие инварианты холста. Искусственных пределов масштаба нет: остаётся только защита
+/// от нуля/NaN/Infinity (деление на zoom обязано быть безопасным).
+public static class UiConstants
+{
+    /// Технический порог, чтобы `1f / zoom` не ушёл в бесконечность.
+    public const float ZoomEpsilon = 0.0001f;
+
+    /// Приводит масштаб к безопасному положительному значению. Сверху не ограничивает.
+    public static float SafeZoom(float zoom)
+    {
+        if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return 1f;
+        if (zoom < ZoomEpsilon) return ZoomEpsilon;
+        return zoom;
+    }
+
+    /// Безопасный делитель масштаба для перевода экранных координат в мировые.
+    public static float ZoomDivisor(float zoom) => SafeZoom(zoom);
+}
