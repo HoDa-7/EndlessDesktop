@@ -12,8 +12,33 @@ internal static class DialogHelpers
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2;
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint winIni);
+    private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
 
-    public static bool ReduceMotion;
+    /// РЎРёСЃС‚РµРјРЅР°СЏ РЅР°СЃС‚СЂРѕР№РєР° В«СѓРјРµРЅСЊС€РёС‚СЊ РґРІРёР¶РµРЅРёРµВ» (Windows В«РђРЅРёРјР°С†РёСЏ СЌР»РµРјРµРЅС‚РѕРІ СѓРїСЂР°РІР»РµРЅРёСЏВ»).
+    /// РЎС‡РёС‚С‹РІР°РµС‚СЃСЏ РїСЂРё РїРµСЂРІРѕРј РѕР±СЂР°С‰РµРЅРёРё; РµСЃР»Рё РЅР°СЃС‚СЂРѕР№РєР° РЅРµРґРѕСЃС‚СѓРїРЅР° вЂ” Р°РЅРёРјР°С†РёРё СЂР°Р·СЂРµС€РµРЅС‹.
+    private static bool? _reduceMotion;
+    public static bool ReduceMotion
+    {
+        get
+        {
+            if (_reduceMotion is null)
+            {
+                bool reduce = false;
+                try
+                {
+                    // SPI_GETCLIENTAREAANIMATION = «Анимация элементов управления» в параметрах Windows.
+                    if (SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out int animationsOn, 0))
+                        reduce = animationsOn == 0;
+                }
+                catch { }
+                _reduceMotion = reduce;
+            }
+            return _reduceMotion.Value;
+        }
+        set => _reduceMotion = value;
+    }
 
     public static void ApplyRoundedCorners(Form form)
     {
@@ -28,7 +53,7 @@ internal static class DialogHelpers
         old?.Dispose();
     }
 
-    /// Появление диалога: плавное проявление и лёгкий подъём снизу (≈200 мс, кривая замедления).
+    /// РџРѕСЏРІР»РµРЅРёРµ РґРёР°Р»РѕРіР°: РїР»Р°РІРЅРѕРµ РїСЂРѕСЏРІР»РµРЅРёРµ Рё Р»С‘РіРєРёР№ РїРѕРґСЉС‘Рј СЃРЅРёР·Сѓ (в‰€200 РјСЃ, РєСЂРёРІР°СЏ Р·Р°РјРµРґР»РµРЅРёСЏ).
     public static void EnableFadeIn(Form form)
     {
         if (ReduceMotion) { form.Opacity = 1; return; }

@@ -149,6 +149,7 @@ public class CloseButton : Control
 public class ModernTextBox : Panel
 {
     public TextBox Inner { get; }
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public override string Text { get => Inner.Text; set => Inner.Text = value ?? ""; }
     public ModernTextBox()
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -14,6 +15,7 @@ public sealed class TextField : Panel
     public TextBox Box => _box;
     public string Placeholder { get => _box.PlaceholderText; set => _box.PlaceholderText = value; }
     public bool Multiline { get => _box.Multiline; set { _box.Multiline = value; Relayout(); } }
+    [AllowNull]
     public override string Text { get => _box.Text; set => _box.Text = value ?? ""; }
     public new event EventHandler? TextChanged { add => _box.TextChanged += value; remove => _box.TextChanged -= value; }
 

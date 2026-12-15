@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -60,9 +60,9 @@ public class SettingsForm : Form
         FormClosing += OnClosingCheck;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  Каркас
-    // ═══════════════════════════════════════════════════════════
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+    //  РљР°СЂРєР°СЃ
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
 
     private void BuildUi()
     {
@@ -147,10 +147,10 @@ public class SettingsForm : Form
     private void Preview() { if (!_loading) LivePreviewRequested?.Invoke(_draft); }
     private void Reload() { _loading = true; foreach (var a in _reload) a(); _loading = false; }
 
-    /// Список CSS-тем: первая строка — «встроенная», дальше файлы из папки тем.
+    /// РЎРїРёСЃРѕРє CSS-С‚РµРј: РїРµСЂРІР°СЏ СЃС‚СЂРѕРєР° вЂ” В«РІСЃС‚СЂРѕРµРЅРЅР°СЏВ», РґР°Р»СЊС€Рµ С„Р°Р№Р»С‹ РёР· РїР°РїРєРё С‚РµРј.
     private static string[] CssThemeNames()
     {
-        var names = new List<string> { Lang.Tr("Встроенная", "Built-in") };
+        var names = new List<string> { Lang.Tr("Р’СЃС‚СЂРѕРµРЅРЅР°СЏ", "Built-in") };
         names.AddRange(CssTheme.Available());
         return names.ToArray();
     }
@@ -162,9 +162,9 @@ public class SettingsForm : Form
         return i < 0 ? 0 : i + 1;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  Фабрики контролов (каждый сам пишет в _draft и умеет перечитать)
-    // ═══════════════════════════════════════════════════════════
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+    //  Р¤Р°Р±СЂРёРєРё РєРѕРЅС‚СЂРѕР»РѕРІ (РєР°Р¶РґС‹Р№ СЃР°Рј РїРёС€РµС‚ РІ _draft Рё СѓРјРµРµС‚ РїРµСЂРµС‡РёС‚Р°С‚СЊ)
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
 
     private ToggleSwitch Tgl(Func<bool> get, Action<bool> set, bool preview = true)
     {
@@ -207,7 +207,7 @@ public class SettingsForm : Form
         return c;
     }
 
-    private TextField Text(Func<string> get, Action<string> set, int w = 240, bool preview = false)
+    private TextField TextFieldRow(Func<string> get, Action<string> set, int w = 240, bool preview = false)
     {
         var t = new TextField { Width = w, Text = get() };
         t.TextChanged += (s, e) => { if (_loading) return; set(t.Text); if (preview) Preview(); };
@@ -231,9 +231,9 @@ public class SettingsForm : Form
         return b;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  Секции
-    // ═══════════════════════════════════════════════════════════
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+    //  РЎРµРєС†РёРё
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
 
     private void BuildGeneral()
     {
@@ -249,10 +249,10 @@ public class SettingsForm : Form
             Combo(new[] { "Dark", "Light", "Dracula", "Nord", "Cyberpunk", "Solarized" },
                   () => (int)_draft.Theme,
                   i => { _draft.Theme = (AppTheme)i; _draft.ApplyThemeDefaults(); Reload(); }), r);
-        r = Row(c1, Lang.Tr("Тема сообщества (CSS)", "Community theme (CSS)"),
+        r = Row(c1, Lang.Tr("РўРµРјР° СЃРѕРѕР±С‰РµСЃС‚РІР° (CSS)", "Community theme (CSS)"),
             Combo(CssThemeNames(), () => CssThemeIndex(), i => _draft.CssThemeName = i <= 0 ? "" : CssTheme.Available()[i - 1]), r);
 
-        var openThemes = Btn(Lang.Tr("Папка тем", "Themes folder"), 150, () =>
+        var openThemes = Btn(Lang.Tr("РџР°РїРєР° С‚РµРј", "Themes folder"), 150, () =>
         {
             CssTheme.WriteExampleIfMissing();
             try { Process.Start("explorer.exe", CssTheme.ThemesFolder); } catch { }
@@ -316,12 +316,12 @@ public class SettingsForm : Form
         var p = Section("windows"); int y = 16;
         Header(p.Content, Lang.Get("Windows"), "", ref y);
 
-        var c0 = Card(p.Content, ref y, 176, Lang.Tr("Окна и холст", "Windows and canvas")); int r0 = 44;
-        r0 = Row(c0, Lang.Tr("Холст поверх всех окон", "Canvas always on top"),
+        var c0 = Card(p.Content, ref y, 176, Lang.Tr("РћРєРЅР° Рё С…РѕР»СЃС‚", "Windows and canvas")); int r0 = 44;
+        r0 = Row(c0, Lang.Tr("РҐРѕР»СЃС‚ РїРѕРІРµСЂС… РІСЃРµС… РѕРєРѕРЅ", "Canvas always on top"),
             Tgl(() => _draft.AlwaysOnTop, v => _draft.AlwaysOnTop = v, false), r0);
-        r0 = Row(c0, Lang.Tr("Открытые окна поверх остальных", "Opened windows on top"),
+        r0 = Row(c0, Lang.Tr("РћС‚РєСЂС‹С‚С‹Рµ РѕРєРЅР° РїРѕРІРµСЂС… РѕСЃС‚Р°Р»СЊРЅС‹С…", "Opened windows on top"),
             Tgl(() => _draft.OpenedWindowsOnTop, v => _draft.OpenedWindowsOnTop = v, false), r0);
-        r0 = Row(c0, Lang.Tr("Скорость подлёта камеры", "Camera flight speed"),
+        r0 = Row(c0, Lang.Tr("РЎРєРѕСЂРѕСЃС‚СЊ РїРѕРґР»С‘С‚Р° РєР°РјРµСЂС‹", "Camera flight speed"),
             Num(1, 20, () => _draft.FlightSpeed, v => _draft.FlightSpeed = (int)v, false), r0);
 
         var c1 = Card(p.Content, ref y, 220, Lang.Get("Behavior")); int r = 44;
@@ -374,7 +374,7 @@ public class SettingsForm : Form
         Header(p.Content, Lang.Get("Wallpaper"), "", ref y);
 
         var c1 = Card(p.Content, ref y, 100, Lang.Get("WallFolder"));
-        var folder = Text(() => _draft.WallpaperFolder, v => _draft.WallpaperFolder = v, 360);
+        var folder = TextFieldRow(() => _draft.WallpaperFolder, v => _draft.WallpaperFolder = v, 360);
         folder.Location = new Point(16, 44);
         var browse = Btn("...", 44, () =>
         {
@@ -426,15 +426,15 @@ public class SettingsForm : Form
     private void BuildWeather()
     {
         var p = Section("weather"); int y = 16;
-        Header(p.Content, Lang.Get("Weather"), "Данные: Open-Meteo. Город ищем по названию, координаты можно править вручную.", ref y);
+        Header(p.Content, Lang.Get("Weather"), "Р”Р°РЅРЅС‹Рµ: Open-Meteo. Р“РѕСЂРѕРґ РёС‰РµРј РїРѕ РЅР°Р·РІР°РЅРёСЋ, РєРѕРѕСЂРґРёРЅР°С‚С‹ РјРѕР¶РЅРѕ РїСЂР°РІРёС‚СЊ РІСЂСѓС‡РЅСѓСЋ.", ref y);
 
         var c1 = Card(p.Content, ref y, 264, Lang.Get("Weather")); int r = 44;
-        r = Row(c1, Lang.Get("ZoneName"), Text(() => _draft.WeatherCity, v => _draft.WeatherCity = v, 240), r);
+        r = Row(c1, Lang.Get("ZoneName"), TextFieldRow(() => _draft.WeatherCity, v => _draft.WeatherCity = v, 240), r);
         r = Row(c1, "Latitude", Num(-90, 90, () => (decimal)_draft.WeatherLatitude,
             v => { _draft.WeatherLatitude = (double)v; _draft.ApplyRuntimeConfig(); }, false, 130), r);
         r = Row(c1, "Longitude", Num(-180, 180, () => (decimal)_draft.WeatherLongitude,
             v => { _draft.WeatherLongitude = (double)v; _draft.ApplyRuntimeConfig(); }, false, 130), r);
-        r = Row(c1, "°F", Tgl(() => _draft.WeatherFahrenheit, v => { _draft.WeatherFahrenheit = v; _draft.ApplyRuntimeConfig(); }, false), r);
+        r = Row(c1, "В°F", Tgl(() => _draft.WeatherFahrenheit, v => { _draft.WeatherFahrenheit = v; _draft.ApplyRuntimeConfig(); }, false), r);
 
         var find = Btn("" + Lang.Get("Search"), 170, async () => await GeocodeAsync());
         find.Location = new Point(16, r);
@@ -443,7 +443,7 @@ public class SettingsForm : Form
             _draft.ApplyRuntimeConfig();
             WeatherService.ForceRefresh();
             await WeatherService.UpdateAsync();
-            _weatherStatus.Text = "Обновлено: " + DateTime.Now.ToString("HH:mm:ss");
+            _weatherStatus.Text = "РћР±РЅРѕРІР»РµРЅРѕ: " + DateTime.Now.ToString("HH:mm:ss");
         });
         refresh.Location = new Point(196, r);
         c1.Controls.AddRange(new Control[] { find, refresh });
@@ -459,7 +459,7 @@ public class SettingsForm : Form
     private async Task GeocodeAsync()
     {
         string name = _draft.WeatherCity.Trim();
-        if (name.Length == 0) { _weatherStatus.Text = "Введите название города."; return; }
+        if (name.Length == 0) { _weatherStatus.Text = "Р’РІРµРґРёС‚Рµ РЅР°Р·РІР°РЅРёРµ РіРѕСЂРѕРґР°."; return; }
         _weatherStatus.Text = Lang.Get("Loading");
         try
         {
@@ -468,7 +468,7 @@ public class SettingsForm : Form
             string json = await http.GetStringAsync(url);
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
-            { _weatherStatus.Text = "Город не найден."; return; }
+            { _weatherStatus.Text = "Р“РѕСЂРѕРґ РЅРµ РЅР°Р№РґРµРЅ."; return; }
 
             var hit = results[0];
             _draft.WeatherLatitude = hit.GetProperty("latitude").GetDouble();
@@ -478,31 +478,31 @@ public class SettingsForm : Form
             _draft.WeatherCity = found;
             _draft.ApplyRuntimeConfig();
             Reload();
-            _weatherStatus.Text = $"{found}  ·  {_draft.WeatherLatitude:F3}, {_draft.WeatherLongitude:F3}";
+            _weatherStatus.Text = $"{found}  В·  {_draft.WeatherLatitude:F3}, {_draft.WeatherLongitude:F3}";
             WeatherService.ForceRefresh();
             await WeatherService.UpdateAsync();
         }
         catch (Exception ex)
         {
             Logger.Error("Geocode", ex);
-            _weatherStatus.Text = "Ошибка поиска: " + ex.Message;
+            _weatherStatus.Text = "РћС€РёР±РєР° РїРѕРёСЃРєР°: " + ex.Message;
         }
     }
 
     private void BuildMods()
     {
         var p = Section("mods"); int y = 16;
-        Header(p.Content, Lang.Get("Marketplace"), "Моды — это .cs файлы. Каталог лежит в %AppData%\\EndlessDesktop\\mods.", ref y);
+        Header(p.Content, Lang.Get("Marketplace"), "РњРѕРґС‹ вЂ” СЌС‚Рѕ .cs С„Р°Р№Р»С‹. РљР°С‚Р°Р»РѕРі Р»РµР¶РёС‚ РІ %AppData%\\EndlessDesktop\\mods.", ref y);
 
         var c1 = Card(p.Content, ref y, 100, "index.json");
-        var url = Text(() => _draft.MarketplaceUrl, v => _draft.MarketplaceUrl = v, 420);
+        var url = TextFieldRow(() => _draft.MarketplaceUrl, v => _draft.MarketplaceUrl = v, 420);
         url.Placeholder = "https://.../index.json";
         url.Location = new Point(16, 44);
         url.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         c1.Controls.Add(url);
 
-        var cUpd = Card(p.Content, ref y, 88, Lang.Tr("Обновления модов", "Mod updates"));
-        Row(cUpd, Lang.Tr("Проверять при запуске", "Check on startup"),
+        var cUpd = Card(p.Content, ref y, 88, Lang.Tr("РћР±РЅРѕРІР»РµРЅРёСЏ РјРѕРґРѕРІ", "Mod updates"));
+        Row(cUpd, Lang.Tr("РџСЂРѕРІРµСЂСЏС‚СЊ РїСЂРё Р·Р°РїСѓСЃРєРµ", "Check on startup"),
             Tgl(() => _draft.AutoCheckModUpdates, v => _draft.AutoCheckModUpdates = v, false), 44);
 
         var c2 = Card(p.Content, ref y, 300, Lang.Get("Marketplace"));
@@ -522,9 +522,9 @@ public class SettingsForm : Form
         var del = Btn(Lang.Get("Delete"), 130, async () =>
         {
             if (_mods.SelectedItem is not ModRow row) return;
-            // Раньше текст сообщения был просто словом «Подтверждение» — теперь спрашиваем по-человечески.
+            // Р Р°РЅСЊС€Рµ С‚РµРєСЃС‚ СЃРѕРѕР±С‰РµРЅРёСЏ Р±С‹Р» РїСЂРѕСЃС‚Рѕ СЃР»РѕРІРѕРј В«РџРѕРґС‚РІРµСЂР¶РґРµРЅРёРµВ» вЂ” С‚РµРїРµСЂСЊ СЃРїСЂР°С€РёРІР°РµРј РїРѕ-С‡РµР»РѕРІРµС‡РµСЃРєРё.
             if (!DialogService.Confirm(this, Lang.Get("Warning"),
-                    Lang.Tr($"Удалить мод «{row.Info.Name}»?", $"Delete the mod \u201c{row.Info.Name}\u201d?"),
+                    Lang.Tr($"РЈРґР°Р»РёС‚СЊ РјРѕРґ В«{row.Info.Name}В»?", $"Delete the mod \u201c{row.Info.Name}\u201d?"),
                     DialogService.Kind.Warning)) return;
             await ModCatalog.DeleteAsync(row.Info.Id);
             await RefreshModsListAsync();
@@ -544,7 +544,7 @@ public class SettingsForm : Form
     {
         public ModInfo Info = null!;
         public override string ToString()
-            => $"{Info.Name}   ·   {Info.Author}" + (Info.Error != null ? "   (!) " + Info.Error : "");
+            => $"{Info.Name}   В·   {Info.Author}" + (Info.Error != null ? "   (!) " + Info.Error : "");
     }
 
     private async Task RefreshModsListAsync()
@@ -556,16 +556,16 @@ public class SettingsForm : Form
         _mods.Items.Clear();
         foreach (var m in ModCatalog.All) _mods.Items.Add(new ModRow { Info = m });
         _mods.EndUpdate();
-        _modsStatus.Text = $"{ModCatalog.All.Count} модов  ·  {ModCatalog.Folder}";
+        _modsStatus.Text = $"{ModCatalog.All.Count} РјРѕРґРѕРІ  В·  {ModCatalog.Folder}";
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  Сохранение / сброс / импорт
-    // ═══════════════════════════════════════════════════════════
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+    //  РЎРѕС…СЂР°РЅРµРЅРёРµ / СЃР±СЂРѕСЃ / РёРјРїРѕСЂС‚
+    // в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
 
     private void SaveAndClose()
     {
-        // Адрес каталога: только https (или http://localhost) — иначе код модов можно подменить по дороге.
+        // РђРґСЂРµСЃ РєР°С‚Р°Р»РѕРіР°: С‚РѕР»СЊРєРѕ https (РёР»Рё http://localhost) вЂ” РёРЅР°С‡Рµ РєРѕРґ РјРѕРґРѕРІ РјРѕР¶РЅРѕ РїРѕРґРјРµРЅРёС‚СЊ РїРѕ РґРѕСЂРѕРіРµ.
         string marketUrl = (_draft.MarketplaceUrl ?? "").Trim();
         if (marketUrl.Length > 0 && !MarketplaceClient.TryParseUrl(marketUrl, out _, out string urlError))
         {
@@ -645,7 +645,7 @@ public class SettingsForm : Form
     }
 }
 
-/// Поле захвата горячей клавиши.
+/// РџРѕР»Рµ Р·Р°С…РІР°С‚Р° РіРѕСЂСЏС‡РµР№ РєР»Р°РІРёС€Рё.
 public class HotkeyBox : Control
 {
     private Keys _value = Keys.None;
@@ -686,7 +686,7 @@ public class HotkeyBox : Control
             using var pen = new Pen(Focused ? Sx.Accent : Sx.BorderDark);
             g.DrawPath(pen, path);
         }
-        string text = _value == Keys.None ? "—" : new KeysConverter().ConvertToString(_value) ?? _value.ToString();
+        string text = _value == Keys.None ? "вЂ”" : new KeysConverter().ConvertToString(_value) ?? _value.ToString();
         TextRenderer.DrawText(g, text, Sx.FontBody, new Rectangle(10, 0, Width - 18, Height),
             Sx.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }

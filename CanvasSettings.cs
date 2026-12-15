@@ -478,7 +478,7 @@ public class CanvasSettings
                 X = n.X, Y = n.Y,
                 W = Math.Max(200, n.W), H = Math.Max(140, n.H),
                 BgColorArgb = n.ColorArgb, TextColorArgb = n.TextColorArgb,
-                FontName = n.FontName, FontSize = n.FontSize
+                FontName = n.FontName ?? "Segoe UI", FontSize = n.FontSize
             };
             w.Set("title", "");
             w.Set("text", ExtractNoteText(n));
