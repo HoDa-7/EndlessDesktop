@@ -1,0 +1,32 @@
+{
+  "mods": [
+    {
+      "id": "mini-clock",
+      "name": "Mini Clock",
+      "author": "EndlessDesktop",
+      "description": "Минималистичные часы: время с секундами и дата.",
+      "icon": "🕐",
+      "version": "1.0.0",
+      "url": "mods/mini-clock.cs",
+      "sha256": "8b9ab20241e7ba40f08ee8a7efb21848f63b3a612b6aa99b5bbe798709b68754",
+      "tags": [
+        "часы",
+        "время"
+      ]
+    },
+    {
+      "id": "hello-card",
+      "name": "Hello Card",
+      "author": "EndlessDesktop",
+      "description": "Простейший пример мода: карточка с надписью. Заготовка для своего виджета.",
+      "icon": "👋",
+      "version": "1.0.0",
+      "url": "mods/hello-card.cs",
+      "sha256": "d9272704a847dcb72ff08cfa2f6219b1437c19bb4051a8eae1d832d86f9c497b",
+      "tags": [
+        "пример",
+        "шаблон"
+      ]
+    }
+  ]
+}

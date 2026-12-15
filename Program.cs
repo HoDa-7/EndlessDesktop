@@ -1,0 +1,65 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace EndlessDesktop;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        // Самопроверка диалогов: `EndlessDesktop.exe --selftest-dialogs` создаёт все окна без показа.
+        // Нужна, чтобы падение конструктора (например, NullReferenceException в TextField) ловилось
+        // автоматически, а не «Настройки не открываются».
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-dialogs", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunDialogs();
+            return;
+        }
+
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
+        {
+            AppPaths.Init();
+            Environment.ExitCode = SelfTest.DumpWindows();
+            return;
+        }
+
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--bench-frames", StringComparer.OrdinalIgnoreCase))
+        {
+            AppPaths.Init();
+            Environment.ExitCode = SelfTest.BenchFrames();
+            return;
+        }
+
+        using var mutex = new Mutex(true, @"Local\EndlessDesktop_SingleInstance", out bool createdNew);
+        if (!createdNew)
+        {
+            Application.EnableVisualStyles();
+            DialogService.Info(null, "EndlessDesktop", Lang.Tr("EndlessDesktop уже запущен.",
+                "EndlessDesktop is already running."));
+            return;
+        }
+
+        AppPaths.Init();
+
+        // Исключения интерфейса ловим всегда (а не только при отсутствии отладчика) и пишем в лог.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.ThreadException += (s, e) => Logger.Error("UI ThreadException", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (s, e) => Logger.Log("Unhandled: " + e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (s, e) => { Logger.Error("UnobservedTask", e.Exception); e.SetObserved(); };
+
+        try { Application.Run(new Form1()); }
+        catch (Exception ex)
+        {
+            Logger.Error("Fatal", ex);
+            DialogService.Error(null, "EndlessDesktop", ex.Message);
+        }
+        finally { GC.KeepAlive(mutex); }
+    }
+}
