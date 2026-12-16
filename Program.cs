@@ -48,6 +48,13 @@ internal static class Program
             return;
         }
 
+        // Проверка полного набора токенов (этап 5).
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-tokens", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunTokens();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();

@@ -48,11 +48,12 @@ public partial class Form1
         _dotBrush = new SolidBrush(_settings.GridColor);
         _selectionBrush = new SolidBrush(Color.FromArgb(55, Sx.Accent));
         _minimapWinBrush = new SolidBrush(Color.FromArgb(185, Sx.Accent));
-        _hudBg = new SolidBrush(Color.FromArgb(190, 18, 18, 22));
-        _hudFg = new SolidBrush(Color.FromArgb(230, 236, 236, 242));
-        _minimapBg = new SolidBrush(Color.FromArgb(170, 12, 12, 16));
-        _zoneTitle = new SolidBrush(Color.FromArgb(38, 255, 255, 255));
-        _widgetBg = new SolidBrush(Color.FromArgb(200, 30, 30, 35));
+        // Панели холста берут цвета из токенов темы, а не из зашитых значений.
+        _hudBg = new SolidBrush(Color.FromArgb(190, Sx.SidebarDark));
+        _hudFg = new SolidBrush(Color.FromArgb(230, Sx.TextPrimary));
+        _minimapBg = new SolidBrush(Color.FromArgb(170, Sx.SidebarDark));
+        _zoneTitle = new SolidBrush(Color.FromArgb(38, Sx.TextPrimary));
+        _widgetBg = new SolidBrush(Color.FromArgb(200, Sx.CardDark));
         BackColor = _settings.BgColor;
     }
 

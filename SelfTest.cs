@@ -574,4 +574,74 @@ internal static class SelfTest
         Console.WriteLine(failed == 0 ? "SELECTORS PASSED" : "SELECTORS FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
+
+    /// Этап 5: полный набор токенов присутствует, читается и попадает в Sx.
+    public static int RunTokens()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        // Обязательный набор токенов из постановки задачи.
+        string[] required =
+        {
+            "accent-text", "accent-hover", "accent-active", "focus-ring", "link",
+            "selection-bg", "selection-text", "disabled", "disabled-opacity",
+            "success", "warning", "error", "info", "window-border-color", "divider",
+            "shadow-color", "shadow-blur", "backdrop-blur", "scrollbar-bg",
+            "scrollbar-thumb", "scrollbar-thumb-hover", "tooltip-bg", "tooltip-text",
+            "badge-bg", "badge-text", "progress-bg", "progress-fill", "slider-track",
+            "slider-thumb", "checkbox-bg", "checkbox-check", "tab-bg", "tab-active-bg",
+            "menu-shadow", "icon-color", "icon-color-hover", "font-size-base",
+            "font-size-small", "line-height", "letter-spacing", "font-weight-bold",
+            "spacing-dense", "spacing-loose"
+        };
+
+        var missing = required.Where(t => !EndlessDesktop.Css.CssValidator.KnownTokens.Contains(t)).ToList();
+        Check($"tokens: all {required.Length} documented tokens are known", missing.Count == 0, "missing: " + string.Join(", ", missing));
+
+        // Тема с полным набором значений применяется без изменения остальных умолчаний.
+        var css = ":root {\n" + string.Join("\n",
+            required.Select((t, i) => t switch
+            {
+                "shadow-blur" or "backdrop-blur" or "font-weight-bold" or "spacing-dense" or "spacing-loose" =>
+                    $"  --{t}: {i % 7 + 2};",
+                "disabled-opacity" or "line-height" or "letter-spacing" =>
+                    $"  --{t}: 0.{i % 8 + 1};",
+                "font-size-base" or "font-size-small" => $"  --{t}: {8 + (i % 5)}px;",
+                _ => $"  --{t}: #{i % 9:x}{(i + 2) % 10:x}{(i + 4) % 8:x};"
+            })) + "\n}";
+
+        var values = CssTheme.Parse(css, "tokens.css");
+        Check("tokens: theme parses without errors", !values.HasErrors,
+            EndlessDesktop.Css.CssValidator.Format(values.Diagnostics.Where(d => d.Severity == EndlessDesktop.Css.CssSeverity.Error)));
+        Check("tokens: no unknown-token warnings", !values.Diagnostics.Any(d => d.Message.Contains("Неизвестный токен", StringComparison.Ordinal)));
+
+        // Значения реально доехали до плоской модели.
+        Check("tokens: accent-text applied", values.AccentText.ToArgb() != EndlessDesktop.Css.CssDefaults.AccentText.ToArgb());
+        Check("tokens: shadow-blur applied", values.ShadowBlur != EndlessDesktop.Css.CssDefaults.ShadowBlur);
+        Check("tokens: font-size-base applied", Math.Abs(values.FontSizeBase - EndlessDesktop.Css.CssDefaults.FontSizeBase) > 0.01f);
+        Check("tokens: spacing-dense applied", values.SpacingDense != EndlessDesktop.Css.CssDefaults.SpacingDense);
+
+        // Тема по умолчанию не ломается: пустой CSS оставляет умолчания токенов.
+        var empty = CssTheme.Parse(":root { }", "empty.css");
+        Check("tokens: empty theme keeps defaults", empty.Accent == CssTheme.Compile(new EndlessDesktop.Css.CssCompiledTheme()).Accent);
+
+        // Токены применяются через Sx (то, что видит интерфейс).
+        Sx.ApplyTheme(values);
+        Check("tokens: Sx received accent-text", Sx.AccentText.ToArgb() == values.AccentText.ToArgb());
+        Check("tokens: Sx received tooltip-bg", Sx.TooltipBg.ToArgb() == values.TooltipBg.ToArgb());
+        Check("tokens: Sx received font sizes", Math.Abs(Sx.FontSizeBase - values.FontSizeBase) < 0.01f);
+        Check("tokens: Sx received spacing", Sx.SpacingDense == values.SpacingDense);
+
+        // Возвращаем тему по умолчанию, чтобы не влиять на остальные тесты.
+        Sx.ApplyTheme(CssTheme.Parse("", "reset.css"));
+
+        Console.WriteLine(failed == 0 ? "TOKENS PASSED" : "TOKENS FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
 }

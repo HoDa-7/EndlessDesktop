@@ -209,10 +209,10 @@ public class RoundButton : Control
         Color bg = _variant switch
         {
             Style.Primary => _down ? Sx.AccentPress : _hover ? Sx.AccentHover : Sx.Accent,
-            Style.Danger => _down ? Color.FromArgb(160, 45, 45) : _hover ? Color.FromArgb(220, 75, 75) : Sx.Danger,
-            _ => _down ? Color.FromArgb(52, 52, 60) : _hover ? Sx.HoverItem : Sx.CardDark
+            Style.Danger => _down ? Sx.ErrorColor : _hover ? Sx.Danger : Sx.Danger,
+            _ => _down ? Sx.SelectedItem : _hover ? Sx.HoverItem : Sx.TabActiveBg
         };
-        if (!Enabled) bg = Color.FromArgb(45, 45, 50);
+        if (!Enabled) bg = Sx.DisabledColor;
         using (var path = Sx.Round(r, 7))
         using (var b = new SolidBrush(bg)) g.FillPath(b, path);
         if (_variant == Style.Secondary) { using var path = Sx.Round(r, 7); using var pen = new Pen(Sx.BorderDark); g.DrawPath(pen, path); }
@@ -225,7 +225,7 @@ public class RoundButton : Control
             g.DrawPath(ring, path);
         }
 
-        Color fg = !Enabled ? Sx.TextMuted : _variant == Style.Primary ? Color.FromArgb(14, 18, 24) : Sx.TextPrimary;
+        Color fg = !Enabled ? Sx.TextMuted : _variant == Style.Primary ? Sx.AccentText : Sx.TextPrimary;
         TextRenderer.DrawText(g, Text, Font, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 }
@@ -243,7 +243,7 @@ public class CloseButton : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (_hover) { using var b = new SolidBrush(Color.FromArgb(232, 17, 35)); using var p = Sx.Round(new Rectangle(5, 4, Width - 10, Height - 8), 5); g.FillPath(b, p); }
+        if (_hover) { using var b = new SolidBrush(Sx.Danger); using var p = Sx.Round(new Rectangle(5, 4, Width - 10, Height - 8), 5); g.FillPath(b, p); }
         using var pen = new Pen(_hover ? Color.White : Sx.TextMuted, 1.6f);
         int cx = Width / 2, cy = Height / 2, s = 5;
         g.DrawLine(pen, cx - s, cy - s, cx + s, cy + s);
@@ -301,10 +301,10 @@ public class ToggleSwitch : Control
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         int h = Height - 2, w = Width - 2;
         using (var path = Sx.Round(new Rectangle(1, 1, w, h), h / 2))
-        using (var b = new SolidBrush(_checked ? Sx.Accent : Color.FromArgb(72, 72, 80))) g.FillPath(b, path);
+        using (var b = new SolidBrush(_checked ? Sx.CheckboxCheck : Sx.CheckboxBg)) g.FillPath(b, path);
         int knob = h - 4;
         int x = 3 + (int)(_pos * (w - knob - 4));
-        using var kb = new SolidBrush(_checked ? Color.FromArgb(16, 20, 26) : Color.White);
+        using var kb = new SolidBrush(_checked ? Sx.AccentText : Sx.TextPrimary);
         g.FillEllipse(kb, x, 3, knob, knob);
     }
     protected override void Dispose(bool d) { if (d) { _anim.Stop(); _anim.Dispose(); } base.Dispose(d); }
@@ -382,7 +382,7 @@ public class ModernNumeric : Control
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
         using (var path = Sx.Round(r, 6)) using (var b = new SolidBrush(Sx.InputBg)) g.FillPath(b, path);
-        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(Inner.Focused ? Sx.Accent : _hover ? Color.FromArgb(78, 78, 88) : Sx.BorderDark)) g.DrawPath(pen, path);
+        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(Inner.Focused ? Sx.FocusRing : _hover ? Sx.ScrollbarThumbHover : Sx.BorderDark)) g.DrawPath(pen, path);
         var ur = new Rectangle(Width - 28, 2, 26, Height / 2 - 2);
         var dr = new Rectangle(Width - 28, Height / 2, 26, Height / 2 - 2);
         if (_up) { using var b = new SolidBrush(Sx.HoverItem); using var p = Sx.Round(ur, 4); g.FillPath(b, p); }
@@ -457,7 +457,7 @@ public class ModernCombo : Control
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
         using (var path = Sx.Round(r, 6)) using (var b = new SolidBrush(Sx.InputBg)) g.FillPath(b, path);
-        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(_hover ? Color.FromArgb(78, 78, 88) : Sx.BorderDark)) g.DrawPath(pen, path);
+        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(_hover ? Sx.ScrollbarThumbHover : Sx.BorderDark)) g.DrawPath(pen, path);
         TextRenderer.DrawText(g, SelectedText, Sx.FontBody, new Rectangle(10, 0, Width - 34, Height), Sx.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         TextRenderer.DrawText(g, "\uE70D", Sx.IconFontSmall, new Rectangle(Width - 26, 0, 20, Height), Sx.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
@@ -634,7 +634,7 @@ public class CustomScrollPanel : Panel, IMessageFilter
         if (th.IsEmpty) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Sx.Round(th, BarW / 2);
-        using var b = new SolidBrush(_drag ? Sx.Accent : Color.FromArgb(90, 90, 100));
+        using var b = new SolidBrush(_drag ? Sx.SliderThumb : Sx.SliderTrack);
         e.Graphics.FillPath(b, path);
     }
     protected override void Dispose(bool d)
