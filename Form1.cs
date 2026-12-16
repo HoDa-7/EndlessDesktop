@@ -209,6 +209,10 @@ public partial class Form1 : Form
         _wm?.StopHooks();
         HardwareMonitor.Stop();
 
+        // Наблюдатель за темой обязан быть остановлен: иначе FileSystemWatcher и его таймер
+        // переживут форму и будут держать обработчики.
+        if (_themeWatcher != null) { _themeWatcher.Dispose(); _themeWatcher = null; }
+
         DisposeGraphics();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         NativeMethods.timeEndPeriod(1);
@@ -831,7 +835,58 @@ public partial class Form1 : Form
     private void ApplyCssTheme()
     {
         CssTheme.WriteExampleIfMissing();
-        Sx.ApplyTheme(CssTheme.Load(_settings.CssThemeName));
+        var values = CssTheme.Load(_settings.CssThemeName);
+        Sx.ApplyTheme(values);
+        LogThemeDiagnostics(values);
+        WatchCssTheme();
+    }
+
+    /// Ошибки и предупреждения темы пишутся в лог с позицией файл:строка:колонка.
+    private static void LogThemeDiagnostics(CssTheme.Values values)
+    {
+        foreach (var d in values.Diagnostics)
+            Logger.Log(d.ToString());
+    }
+
+    private Css.CssThemeWatcher? _themeWatcher;
+
+    /// Маршалит действие в поток UI: watcher приходит с пула потоков.
+    private void Ui(Action action)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            if (InvokeRequired) BeginInvoke(action);
+            else action();
+        }
+        catch (Exception ex) { Logger.Error("Form1.Ui", ex); }
+    }
+
+    /// Live-reload: правка .css применяется без перезапуска (debounce внутри watcher'а).
+    private void WatchCssTheme()
+    {
+        _themeWatcher ??= CreateThemeWatcher();
+        _themeWatcher?.Watch(_settings.CssThemeName);
+    }
+
+    private Css.CssThemeWatcher CreateThemeWatcher()
+    {
+        var watcher = new Css.CssThemeWatcher();
+        watcher.ThemeChanged += name => Ui(() =>
+        {
+            if (IsDisposed) return;
+            // Перезагружаем именно выбранную тему; имя из события может быть "theme.json".
+            var values = CssTheme.Load(_settings.CssThemeName);
+            Sx.ApplyTheme(values);
+            LogThemeDiagnostics(values);
+            RebuildThemeResources();
+            _wallpaperSig = "";
+            _ = RebuildWallpaperAsync();
+            KickAnimation();
+            Invalidate();
+        });
+        watcher.WatcherError += ex => Logger.Error("CssThemeWatcher", ex);
+        return watcher;
     }
 
     /// Единая точка показа диалогов: холст гарантированно виден, диалог по центру рабочей области, всегда поверх.

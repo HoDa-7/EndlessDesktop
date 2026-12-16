@@ -247,4 +247,188 @@ internal static class SelfTest
         Console.WriteLine(failed == 0 ? "INVARIANTS PASSED" : "INVARIANTS FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
+
+    /// Этап 3: парсер CSS, вычисление значений, валидатор, контраст.
+    public static int RunCss()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        // Синтаксис: ошибки с позицией файл:строка:колонка.
+        var broken = EndlessDesktop.Css.CssParser.Parse(":root { --accent: #fff; \n .x { color: red; }", "broken.css");
+        Check("css: unbalanced braces produce an error", broken.Diagnostics.Any(d => d.Severity == EndlessDesktop.Css.CssSeverity.Error));
+        Check("css: diagnostics carry file:line:col",
+            broken.Diagnostics.All(d => d.Position.Line > 0 && d.Position.Column > 0 && d.Position.File == "broken.css"));
+
+        var bad = EndlessDesktop.Css.CssParser.Parse(":root { --accent #fff; }", "pos.css");
+        var err = bad.Diagnostics.FirstOrDefault(d => d.Severity == EndlessDesktop.Css.CssSeverity.Error);
+        Check("css: missing colon reported with position", err != null && err.Position.Line == 1, err?.ToString() ?? "no error");
+
+        // Каскад var() с fallback и защитой от циклов.
+        var vars = new Dictionary<string, string>
+        {
+            ["accent"] = "#60cdff",
+            ["alias"] = "var(--accent)",
+            ["loopA"] = "var(--loopB)",
+            ["loopB"] = "var(--loopA)"
+        };
+        var diag = new List<EndlessDesktop.Css.CssDiagnostic>();
+        var resolver = new EndlessDesktop.Css.CssValueResolver(vars, diag, new EndlessDesktop.Css.CssPosition("t.css", 1, 1));
+        Check("css: var() falls back when undefined", resolver.SubstituteVars("var(--missing, #123456)") == "#123456");
+        Check("css: var() resolves an alias", resolver.SubstituteVars("var(--alias)") == "#60cdff");
+        Check("css: var() cycles are broken", resolver.SubstituteVars("var(--loopA, blue)") is "blue" or "");
+        Check("css: var() cycle yields a warning", diag.Any(d => d.Message.Contains("иклическ", StringComparison.Ordinal)));
+
+        // Функции значений.
+        bool Color(string expr, System.Drawing.Color expected)
+            => resolver.TryColor(expr, out var got) && got.ToArgb() == expected.ToArgb();
+
+        bool hslOk = resolver.TryColor("hsl(199 100% 69%)", out var hslColor);
+        Check("css: hsl() parses to a cyan accent",
+            hslOk && hslColor.B > 200 && hslColor.G > 120 && hslColor.R < 140, hslColor.ToString());
+        Check("css: calc() evaluates", resolver.TryNumber("calc(4px * 3 + 2px)", out double n3) && Math.Abs(n3 - 14) < 0.001, "n=" + n3);
+        Check("css: color-mix() blends", Color("color-mix(in srgb, #000000, #ffffff 50%)",
+            System.Drawing.Color.FromArgb(255, 128, 128, 128)));
+        Check("css: lighten() works", resolver.TryColor("lighten(#000000, 50%)", out var light) && light.R > 120, light.ToString());
+        Check("css: darken() works", resolver.TryColor("darken(#ffffff, 50%)", out var dark) && dark.R < 130, dark.ToString());
+        int diagBefore = diag.Count;
+        bool nonsenseParsed = resolver.TryColor("nonsense(1)", out _);
+        Check("css: unsupported value warns instead of silence",
+            !nonsenseParsed && diag.Skip(diagBefore).Any(d => d.Message.Contains("Не удалось разобрать", StringComparison.Ordinal)),
+            "parsed=" + nonsenseParsed + " diag=" + diag.Count);
+
+        // Валидатор: устаревшие и неизвестные токены + контраст.
+        var theme = new EndlessDesktop.Css.CssCompiledTheme { Source = "lint.css" };
+        theme.Variables["panel"] = "#111111";
+        theme.Variables["totally-unknown"] = "#222222";
+        theme.Variables["text"] = "#101010";
+        theme.Variables["bg"] = "#111111";
+        var lint = EndlessDesktop.Css.CssValidator.Validate(theme);
+        Check("css: deprecated token is reported",
+            lint.Any(d => d.Message.Contains("Устаревший токен --panel", StringComparison.Ordinal)));
+        Check("css: unknown token is reported",
+            lint.Any(d => d.Message.Contains("Неизвестный токен --totally-unknown", StringComparison.Ordinal)));
+        Check("css: low contrast is reported",
+            lint.Any(d => d.Message.Contains("Низкий контраст", StringComparison.Ordinal)));
+
+        double goodRatio = EndlessDesktop.Css.CssValidator.ContrastRatio(
+            System.Drawing.Color.FromArgb(255, 255, 255, 255), System.Drawing.Color.FromArgb(0, 0, 0));
+        Check("css: white on black contrast is 21:1", Math.Abs(goodRatio - 21) < 0.1, "ratio=" + goodRatio);
+
+        // Метаданные темы и @import/extends.
+        var meta = EndlessDesktop.Css.CssParser.Parse(
+            "/* @theme { \"name\": \"Neon\", \"extends\": \"base\" } */\n:root { --accent: #ff00ff; }", "meta.css");
+        var parsed = EndlessDesktop.Css.CssThemeMetadata.Parse(meta.ThemeMetadata, new List<EndlessDesktop.Css.CssDiagnostic>(),
+            new EndlessDesktop.Css.CssPosition("meta.css", 1, 1));
+        Check("css: @theme metadata is read", parsed.Name == "Neon" && parsed.Extends == "base", parsed.Name + "/" + parsed.Extends);
+
+        // Медиазапросы.
+        var mediaSheet = EndlessDesktop.Css.CssParser.Parse(
+            "@media (prefers-reduced-motion) { .window { transition: none; } }", "media.css");
+        Check("css: @media block parsed",
+            mediaSheet.Rules.Count == 1 && mediaSheet.Rules[0].Media != null
+            && mediaSheet.Rules[0].Media!.Features.Any(f => f.Name == "prefers-reduced-motion"));
+
+        // Кейфреймы и селекторы состояний.
+        var kf = EndlessDesktop.Css.CssParser.Parse(
+            "@keyframes pulse { from { opacity: 0; } to { opacity: 1; } }", "kf.css");
+        Check("css: @keyframes parsed", kf.Keyframes.Count == 1 && kf.Keyframes[0].Frames.Count == 2);
+
+        var selSheet = EndlessDesktop.Css.CssParser.Parse(
+            ".window:hover, #id[data-state=active]::before { color: #fff; }", "sel.css");
+        var sel = selSheet.Rules.FirstOrDefault()?.Selectors.Selectors;
+        Check("css: state/id/attr/pseudo-element selectors parsed",
+            sel != null && sel.Count == 2
+            && sel[0].PseudoClasses.Any(p => p.Name == "hover")
+            && sel[1].Ids.Contains("id") && sel[1].Attributes.Count == 1 && sel[1].PseudoElements.Contains("before"));
+
+        Console.WriteLine(failed == 0 ? "CSS PASSED" : "CSS FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
+
+    /// Этап 3: загрузка темы из файла, @import, extends, live-reload и очистка watcher'а.
+    public static int RunThemeFiles()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ed-theme-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string baseFile = System.IO.Path.Combine(dir, "base.css");
+            string childFile = System.IO.Path.Combine(dir, "child.css");
+            string importFile = System.IO.Path.Combine(dir, "imported.css");
+
+            System.IO.File.WriteAllText(baseFile, ":root { --accent: #112233; --radius: 4px; }");
+            System.IO.File.WriteAllText(importFile, ":root { --card: #445566; }");
+            System.IO.File.WriteAllText(childFile, """
+                /* @theme { "name": "Child", "extends": "base" } */
+                @import "imported.css";
+                :root { --accent: var(--accent, #60cdff); }
+                """);
+
+            var loader = new EndlessDesktop.Css.CssThemeLoader();
+            var theme = new EndlessDesktop.Css.CssCompiledTheme { Source = childFile };
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { System.IO.Path.GetFullPath(childFile) };
+            loader.LoadFileForTest(childFile, theme, visited, 0);
+            theme.Loaded = !theme.HasErrors;
+
+            Check("theme: extends loads parent variables", theme.Variables.TryGetValue("radius", out var r) && r == "4px", "radius=" + (theme.Variables.TryGetValue("radius", out var rr) ? rr : "none"));
+            Check("theme: @import loads imported variables", theme.Variables.TryGetValue("card", out var card) && card == "#445566", "card=" + (theme.Variables.TryGetValue("card", out var cc) ? cc : "none"));
+            Check("theme: @theme metadata name parsed", theme.Metadata.Name == "Child", theme.Metadata.Name);
+            Check("theme: no errors for a valid theme", !theme.HasErrors, EndlessDesktop.Css.CssValidator.Format(theme.Diagnostics));
+
+            // Циклический @import не должен вешать загрузку.
+            string loopA = System.IO.Path.Combine(dir, "loopA.css");
+            string loopB = System.IO.Path.Combine(dir, "loopB.css");
+            System.IO.File.WriteAllText(loopA, "@import \"loopB.css\";\n:root { --text: #ffffff; }");
+            System.IO.File.WriteAllText(loopB, "@import \"loopA.css\";\n:root { --bg: #000000; }");
+            var loopTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = loopA };
+            var loopVisited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { System.IO.Path.GetFullPath(loopA) };
+            loader.LoadFileForTest(loopA, loopTheme, loopVisited, 0);
+            Check("theme: circular @import terminates",
+                loopTheme.Variables.ContainsKey("text") && loopTheme.Variables.ContainsKey("bg"));
+            Check("theme: circular @import warns",
+                loopTheme.Diagnostics.Any(d => d.Message.Contains("иклическ", StringComparison.Ordinal) || d.Severity == EndlessDesktop.Css.CssSeverity.Warning));
+
+            // Live-reload: watcher реагирует на изменение файла и корректно освобождается.
+            using var watcher = new EndlessDesktop.Css.CssThemeWatcher(60);
+            var changed = new System.Threading.ManualResetEventSlim(false);
+            watcher.WatchCustom(dir, childFile);
+            watcher.ThemeChanged += _ => changed.Set();
+
+            System.IO.File.AppendAllText(childFile, "\n:root { --text: #abcdef; }");
+            bool fired = changed.Wait(TimeSpan.FromSeconds(5));
+            Check("theme: live-reload fires on file change", fired);
+
+            watcher.Dispose();
+            bool afterDispose = false;
+            try
+            {
+                watcher.ThemeChanged += _ => afterDispose = true;
+                System.IO.File.AppendAllText(childFile, "\n:root { --text: #123456; }");
+                System.Threading.Thread.Sleep(400);
+                Check("theme: watcher stops after Dispose", !afterDispose);
+            }
+            catch (Exception ex) { Check("theme: watcher stops after Dispose", false, ex.Message); }
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, true); } catch { }
+        }
+
+        Console.WriteLine(failed == 0 ? "THEME FILES PASSED" : "THEME FILES FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
 }

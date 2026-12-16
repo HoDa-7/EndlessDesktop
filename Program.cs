@@ -27,6 +27,20 @@ internal static class Program
             return;
         }
 
+        // Проверка CSS-движка (этап 3): разбор, значения, линтер, контраст.
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-css", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunCss();
+            return;
+        }
+
+        // Проверка файловых тем (этап 3): @import, extends, live-reload, очистка watcher'а.
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-theme", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunThemeFiles();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();
