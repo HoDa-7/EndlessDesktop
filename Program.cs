@@ -41,6 +41,13 @@ internal static class Program
             return;
         }
 
+        // Проверка селекторов и состояний (этап 4).
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-selectors", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunSelectors();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();

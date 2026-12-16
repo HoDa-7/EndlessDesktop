@@ -23,6 +23,51 @@ public static class Sx
     public static Color SelectedItem = Color.FromArgb(48, 54, 64);
     public static Color Danger = Color.FromArgb(200, 62, 62);
 
+    // ── расширенный набор токенов (этап 5) ──
+    public static Color AccentText = Css.CssDefaults.AccentText;
+    public static Color FocusRing = Css.CssDefaults.FocusRing;
+    public static Color Link = Css.CssDefaults.Link;
+    public static Color SelectionBg = Css.CssDefaults.SelectionBg;
+    public static Color SelectionText = Css.CssDefaults.SelectionText;
+    public static Color DisabledColor = Css.CssDefaults.Disabled;
+    public static float DisabledOpacity = Css.CssDefaults.DisabledOpacity;
+    public static Color Success = Css.CssDefaults.Success;
+    public static Color WarningColor = Css.CssDefaults.Warning;
+    public static Color ErrorColor = Css.CssDefaults.Error;
+    public static Color InfoColor = Css.CssDefaults.Info;
+    public static Color WindowBorderColor = Css.CssDefaults.WindowBorderColor;
+    public static Color Divider = Css.CssDefaults.Divider;
+    public static Color ShadowColor = Css.CssDefaults.ShadowColor;
+    public static int ShadowBlur = Css.CssDefaults.ShadowBlur;
+    public static int BackdropBlur = Css.CssDefaults.BackdropBlur;
+    public static Color ScrollbarBg = Css.CssDefaults.ScrollbarBg;
+    public static Color ScrollbarThumb = Css.CssDefaults.ScrollbarThumb;
+    public static Color ScrollbarThumbHover = Css.CssDefaults.ScrollbarThumbHover;
+    public static Color TooltipBg = Css.CssDefaults.TooltipBg;
+    public static Color TooltipText = Css.CssDefaults.TooltipText;
+    public static Color BadgeBg = Css.CssDefaults.BadgeBg;
+    public static Color BadgeText = Css.CssDefaults.BadgeText;
+    public static Color ProgressBg = Css.CssDefaults.ProgressBg;
+    public static Color ProgressFill = Css.CssDefaults.ProgressFill;
+    public static Color SliderTrack = Css.CssDefaults.SliderTrack;
+    public static Color SliderThumb = Css.CssDefaults.SliderThumb;
+    public static Color CheckboxBg = Css.CssDefaults.CheckboxBg;
+    public static Color CheckboxCheck = Css.CssDefaults.CheckboxCheck;
+    public static Color TabBg = Css.CssDefaults.TabBg;
+    public static Color TabActiveBg = Css.CssDefaults.TabActiveBg;
+    public static Color MenuShadow = Css.CssDefaults.MenuShadow;
+    public static Color IconColor = Css.CssDefaults.IconColor;
+    public static Color IconColorHover = Css.CssDefaults.IconColorHover;
+
+    public static float FontSizeBase = Css.CssDefaults.FontSizeBase;
+    public static float FontSizeSmall = Css.CssDefaults.FontSizeSmall;
+    public static float LineHeight = Css.CssDefaults.LineHeight;
+    public static float LetterSpacing = Css.CssDefaults.LetterSpacing;
+    public static int FontWeightBold = Css.CssDefaults.FontWeightBold;
+    public static int SpacingDense = Css.CssDefaults.SpacingDense;
+    public static int SpacingLoose = Css.CssDefaults.SpacingLoose;
+    public static int TransitionDurationMs = Css.CssDefaults.TransitionDurationMs;
+
     public static readonly Font FontBody = new("Segoe UI", 9.5f);
     public static readonly Font FontBodyBold = new("Segoe UI Semibold", 9.5f, FontStyle.Bold);
     public static readonly Font FontHeader = new("Segoe UI Semibold", 15f);
@@ -57,6 +102,53 @@ public static class Sx
         Radius = Math.Clamp(v.Radius, 0, 40);
         PlateRadius = Math.Clamp(v.PlateRadius, 0, 40);
         Spacing = Math.Clamp(v.Spacing, 2, 80);
+
+        // Расширенный набор токенов (этап 5): цвета, размеры, типографика.
+        AccentText = v.AccentText;
+        AccentHover = v.AccentHover;
+        AccentPress = v.AccentActive;
+        FocusRing = v.FocusRing;
+        Link = v.Link;
+        SelectionBg = v.SelectionBg;
+        SelectionText = v.SelectionText;
+        DisabledColor = v.Disabled;
+        DisabledOpacity = v.DisabledOpacity;
+        Success = v.Success;
+        WarningColor = v.Warning;
+        ErrorColor = v.Error;
+        InfoColor = v.Info;
+        WindowBorderColor = v.WindowBorderColor;
+        Divider = v.Divider;
+        ShadowColor = v.ShadowColor;
+        ShadowBlur = v.ShadowBlur;
+        BackdropBlur = v.BackdropBlur;
+        ScrollbarBg = v.ScrollbarBg;
+        ScrollbarThumb = v.ScrollbarThumb;
+        ScrollbarThumbHover = v.ScrollbarThumbHover;
+        TooltipBg = v.TooltipBg;
+        TooltipText = v.TooltipText;
+        BadgeBg = v.BadgeBg;
+        BadgeText = v.BadgeText;
+        ProgressBg = v.ProgressBg;
+        ProgressFill = v.ProgressFill;
+        SliderTrack = v.SliderTrack;
+        SliderThumb = v.SliderThumb;
+        CheckboxBg = v.CheckboxBg;
+        CheckboxCheck = v.CheckboxCheck;
+        TabBg = v.TabBg;
+        TabActiveBg = v.TabActiveBg;
+        MenuShadow = v.MenuShadow;
+        IconColor = v.IconColor;
+        IconColorHover = v.IconColorHover;
+
+        FontSizeBase = v.FontSizeBase;
+        FontSizeSmall = v.FontSizeSmall;
+        LineHeight = v.LineHeight;
+        LetterSpacing = v.LetterSpacing;
+        FontWeightBold = v.FontWeightBold;
+        SpacingDense = v.SpacingDense;
+        SpacingLoose = v.SpacingLoose;
+        TransitionDurationMs = v.TransitionDurationMs;
     }
 
     /// Радиусы и отступы вынесены из кода: их можно менять CSS-темой.
@@ -100,6 +192,8 @@ public class RoundButton : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Size = new Size(120, 34); Cursor = Cursors.Hand; Font = Sx.FontBody;
+        // CSS-состояния (:hover/:focus-visible/:active/:disabled) — перерисовка через binder.
+        Css.CssStateBinder.Attach(this);
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
@@ -110,6 +204,8 @@ public class RoundButton : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
+        // Состояние CSS может дополнительно подсветить кнопку (например, :focus-visible).
+        var state = Css.CssStateBinder.StateOf(this);
         Color bg = _variant switch
         {
             Style.Primary => _down ? Sx.AccentPress : _hover ? Sx.AccentHover : Sx.Accent,
@@ -120,6 +216,15 @@ public class RoundButton : Control
         using (var path = Sx.Round(r, 7))
         using (var b = new SolidBrush(bg)) g.FillPath(b, path);
         if (_variant == Style.Secondary) { using var path = Sx.Round(r, 7); using var pen = new Pen(Sx.BorderDark); g.DrawPath(pen, path); }
+
+        // Кольцо фокуса рисуется только для клавиатурного фокуса (focus-visible), как в CSS.
+        if (state.HasFlag(Css.CssState.FocusVisible) && Enabled)
+        {
+            using var ring = new Pen(Sx.FocusRing, 2f);
+            using var path = Sx.Round(Rectangle.Inflate(r, -1, -1), 6);
+            g.DrawPath(ring, path);
+        }
+
         Color fg = !Enabled ? Sx.TextMuted : _variant == Style.Primary ? Color.FromArgb(14, 18, 24) : Sx.TextPrimary;
         TextRenderer.DrawText(g, Text, Font, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
@@ -159,6 +264,7 @@ public class ModernTextBox : Panel
         Inner.GotFocus += (s, e) => Invalidate();
         Inner.LostFocus += (s, e) => Invalidate();
         Controls.Add(Inner);
+        Css.CssStateBinder.Attach(this);
     }
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Inner.Focus(); }
     protected override void OnPaint(PaintEventArgs e)

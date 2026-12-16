@@ -431,4 +431,147 @@ internal static class SelfTest
         Console.WriteLine(failed == 0 ? "THEME FILES PASSED" : "THEME FILES FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
+
+    /// Этап 4: каскад селекторов, состояния, :nth-child, псевдоэлементы, @media, transition/transform.
+    public static int RunSelectors()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        var theme = new EndlessDesktop.Css.CssCompiledTheme { Source = "selftest.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(CssTheme.Example, "selftest.css", theme);
+        var engine = new EndlessDesktop.Css.CssStyleEngine(theme,
+            new EndlessDesktop.Css.CssMediaContext { PrefersDark = true, Width = 1920, Height = 1080 });
+
+        // Базовый класс.
+        var button = new EndlessDesktop.Css.CssElement("button").With("window-plate", "open");
+        var style = engine.Compute(button);
+        Check("dom: class selector applies", style["background"] != null, "background=" + style["background"]);
+
+        // :hover меняет значение, без hover — нет.
+        var hoverTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "hover.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(
+            ".window:hover { background: #ff0000; } .window { background: #0000ff; }", "hover.css", hoverTheme);
+        var hoverEngine = new EndlessDesktop.Css.CssStyleEngine(hoverTheme);
+        var plain = new EndlessDesktop.Css.CssElement("div").With("window");
+        Check("dom: base rule applies without state", hoverEngine.Compute(plain)["background"] == "#0000ff");
+        var hovering = new EndlessDesktop.Css.CssElement("div").With("window").WithState(EndlessDesktop.Css.CssState.Hover);
+        Check("dom: :hover overrides base", hoverEngine.Compute(hovering)["background"] == "#ff0000",
+            "got " + hoverEngine.Compute(hovering)["background"]);
+
+        // Специфичность: id важнее класса, !important важнее всего.
+        var specTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "spec.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(
+            ".a { color: #111111; } #b { color: #222222; } .a { color: #333333 !important; }", "spec.css", specTheme);
+        var specEngine = new EndlessDesktop.Css.CssStyleEngine(specTheme);
+        var specEl = new EndlessDesktop.Css.CssElement("div", "b").With("a");
+        Check("dom: !important wins over id", specEngine.Compute(specEl)["color"] == "#333333",
+            "got " + specEngine.Compute(specEl)["color"]);
+
+        // Атрибуты.
+        var attrTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "attr.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(
+            "[data-state=\"minimized\"] { opacity: 0; } [data-window-id^=\"hwnd\"] { border: 1px; }", "attr.css", attrTheme);
+        var attrEngine = new EndlessDesktop.Css.CssStyleEngine(attrTheme);
+        var minimized = new EndlessDesktop.Css.CssElement("section", null).With("window")
+            .Attr("data-state", "minimized").Attr("data-window-id", "hwnd:1A");
+        var minimizedStyle = attrEngine.Compute(minimized);
+        Check("dom: [attr=value] applies", minimizedStyle["opacity"] == "0");
+        Check("dom: [attr^=value] applies", minimizedStyle["border"] == "1px");
+
+        // :nth-child.
+        Check("dom: nth-child(2n+1) matches 1", EndlessDesktop.Css.CssStyleEngine.MatchesNth(1, "2n+1"));
+        Check("dom: nth-child(2n+1) skips 2", !EndlessDesktop.Css.CssStyleEngine.MatchesNth(2, "2n+1"));
+        Check("dom: nth-child(odd) matches 3", EndlessDesktop.Css.CssStyleEngine.MatchesNth(3, "odd"));
+        Check("dom: nth-child(3) matches only 3", EndlessDesktop.Css.CssStyleEngine.MatchesNth(3, "3")
+                                                  && !EndlessDesktop.Css.CssStyleEngine.MatchesNth(4, "3"));
+
+        // :checked / :disabled / :focus-visible.
+        var stateTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "state.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(
+            ".checkbox:checked { background: #00ff00; } .button:disabled { opacity: 0.4; } " +
+            ".text-input:focus-visible { outline-color: #ffff00; } .text-input:focus { border-color: #00ffff; }",
+            "state.css", stateTheme);
+        var stateEngine = new EndlessDesktop.Css.CssStyleEngine(stateTheme);
+
+        var checkedBox = new EndlessDesktop.Css.CssElement("input").With("checkbox").WithState(EndlessDesktop.Css.CssState.Checked);
+        Check("dom: :checked applies", stateEngine.Compute(checkedBox)["background"] == "#00ff00");
+        var disabledBtn = new EndlessDesktop.Css.CssElement("button").With("button").WithState(EndlessDesktop.Css.CssState.Disabled);
+        Check("dom: :disabled applies", stateEngine.Compute(disabledBtn)["opacity"] == "0.4");
+
+        var keyboardFocus = new EndlessDesktop.Css.CssElement("input").With("text-input")
+            .WithState(EndlessDesktop.Css.CssState.Focus | EndlessDesktop.Css.CssState.FocusVisible);
+        var keyboardStyle = stateEngine.Compute(keyboardFocus);
+        Check("dom: focus-visible applies on keyboard focus",
+            keyboardStyle["outline-color"] == "#ffff00" && keyboardStyle["border-color"] == "#00ffff");
+
+        var mouseFocus = new EndlessDesktop.Css.CssElement("input").With("text-input")
+            .WithState(EndlessDesktop.Css.CssState.Focus);
+        var mouseStyle = stateEngine.Compute(mouseFocus);
+        Check("dom: focus-visible is NOT set by mouse focus",
+            mouseStyle["outline-color"] == null && mouseStyle["border-color"] == "#00ffff");
+
+        // Псевдоэлементы.
+        var pseudoTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "pseudo.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText(
+            ".badge::before { content: '*'; } .badge { color: #ffffff; }", "pseudo.css", pseudoTheme);
+        var pseudoEngine = new EndlessDesktop.Css.CssStyleEngine(pseudoTheme);
+        var badge = new EndlessDesktop.Css.CssElement("span").With("badge");
+        var beforeContent = pseudoEngine.Compute(badge, "before")["content"];
+        Check("dom: ::before computes separately from the element",
+            pseudoEngine.Compute(badge)["content"] == null
+            && beforeContent is not null && beforeContent.Contains('*'),
+            "before=" + (beforeContent ?? "null"));
+
+        // @media: prefers-reduced-motion и min-width.
+        var mediaTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "media.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText("""
+            .window { transition: background 160ms ease; }
+            @media (prefers-reduced-motion) { .window { transition: none; } }
+            @media (min-width: 900px) { .window { border-width: 2px; } }
+            """, "media.css", mediaTheme);
+
+        var normalEngine = new EndlessDesktop.Css.CssStyleEngine(mediaTheme,
+            new EndlessDesktop.Css.CssMediaContext { PrefersReducedMotion = false, Width = 1200 });
+        var reducedEngine = new EndlessDesktop.Css.CssStyleEngine(mediaTheme,
+            new EndlessDesktop.Css.CssMediaContext { PrefersReducedMotion = true, Width = 600 });
+
+        var win = new EndlessDesktop.Css.CssElement("div").With("window");
+        Check("media: min-width applies when wide", normalEngine.Compute(win)["border-width"] == "2px");
+        Check("media: min-width skipped when narrow", reducedEngine.Compute(win)["border-width"] == null);
+        Check("media: prefers-reduced-motion disables transition",
+            reducedEngine.Compute(win)["transition"] == "none");
+
+        // transition / transform / filter.
+        var transitions = EndlessDesktop.Css.CssAnimationParser.ParseTransition("background 160ms ease, radius 0.2s linear");
+        Check("anim: transition parsed", transitions.Count == 2 && transitions[0].DurationMs == 160 && transitions[1].DurationMs == 200,
+            "count=" + transitions.Count);
+        var (tx, ty, scale, rot) = EndlessDesktop.Css.CssAnimationParser.ParseTransform("translate(4px, 2px) scale(1.05) rotate(2deg)");
+        Check("anim: transform parsed", tx == 4 && ty == 2 && Math.Abs(scale - 1.05f) < 0.001 && rot == 2,
+            $"{tx},{ty},{scale},{rot}");
+        var filters = EndlessDesktop.Css.CssAnimationParser.ParseFilter("blur(4px) brightness(1.1) drop-shadow(2px 2px red)", out var unsupported);
+        Check("anim: filter parsed", filters.TryGetValue("blur", out var blur) && blur == 4 && filters.ContainsKey("brightness"));
+        Check("anim: unsupported filter is reported, not ignored", unsupported.Contains("drop-shadow"));
+
+        // Кривая ускорения.
+        var easing = EndlessDesktop.Css.CssEasing.Parse("ease-in-out");
+        Check("anim: easing endpoints", Math.Abs(easing.Evaluate(0)) < 0.01f && Math.Abs(easing.Evaluate(1) - 1) < 0.01f);
+        var bezier = EndlessDesktop.Css.CssEasing.Parse("cubic-bezier(0.4, 0, 0.2, 1)");
+        float mid = bezier.Evaluate(0.5f);
+        Check("anim: cubic-bezier monotonic in the middle", mid > 0.2f && mid < 0.9f, "mid=" + mid);
+
+        // DOM-карта: классы для документации не пустые и не дублируются.
+        Check("dom: class table is documented", EndlessDesktop.Css.CssDom.Table.Count >= 20);
+        Check("dom: class names are unique",
+            EndlessDesktop.Css.CssDom.Table.Select(t => t.Class).Distinct().Count() == EndlessDesktop.Css.CssDom.Table.Count);
+        Check("dom: attributes table is documented", EndlessDesktop.Css.CssDom.Attributes.Count >= 4);
+
+        Console.WriteLine(failed == 0 ? "SELECTORS PASSED" : "SELECTORS FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
 }
