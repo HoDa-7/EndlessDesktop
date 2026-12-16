@@ -55,6 +55,13 @@ internal static class Program
             return;
         }
 
+        // Проверка документации и примера темы (этап 6).
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-docs", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunDocs();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();

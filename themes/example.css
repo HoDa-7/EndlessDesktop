@@ -1,0 +1,124 @@
+/* EndlessDesktop — пример пользовательской темы.
+ *
+ * Как пользоваться:
+ *   1. Настройки → Оформление → «Папка тем» (создаст папку и этот файл).
+ *   2. Скопируйте файл, переименуйте (например aurora.css) и правьте значения.
+ *   3. Выберите тему в списке «Тема сообщества (CSS)».
+ *   4. Сохраните файл — тема применится БЕЗ перезапуска (live-reload).
+ *
+ * Ошибки разбора пишутся в log.txt с позицией файл:строка:колонка,
+ * а предупреждения линтера (неизвестные/устаревшие токены, низкий контраст) — туда же.
+ */
+
+/* @theme { "name": "Aurora", "author": "community", "version": "1.0.0", "dark": true } */
+
+:root {
+  /* ── базовая палитра ── */
+  --bg: #0f1218;
+  --sidebar: #0b0e13;
+  --card: #171c24;
+  --input: #1e242e;
+  --border: #2b3340;
+  --divider: #232a34;
+  --text: #e8ecf4;
+  --text-muted: #9aa5b6;
+  --accent: #7ee0ff;
+  --accent-text: #08131a;
+  --accent-hover: hsl(193 100% 78%);
+  --accent-active: darken(#7ee0ff, 12%);
+  --focus-ring: color-mix(in srgb, #7ee0ff, white 15%);
+  --link: #9fc8ff;
+  --selection-bg: #1d3a52;
+  --selection-text: #ffffff;
+
+  /* ── состояния и семантика ── */
+  --disabled: #6f7889;
+  --disabled-opacity: 0.55;
+  --success: #6ad48f;
+  --warning: #e8b45a;
+  --error: #ef6b6b;
+  --info: #6fa8ff;
+  --danger: #d95c5c;
+
+  /* ── окна, тени, размытие ── */
+  --window-border-color: #2b3340;
+  --shadow-color: #000000;
+  --shadow-blur: 18px;
+  --backdrop-blur: 8px;
+  --menu-shadow: rgba(0, 0, 0, 0.55);
+
+  /* ── прокрутка, подсказки, бейджи ── */
+  --scrollbar-bg: #11161d;
+  --scrollbar-thumb: #394355;
+  --scrollbar-thumb-hover: #4d5a70;
+  --tooltip-bg: #1b2230;
+  --tooltip-text: #e8ecf4;
+  --badge-bg: #7ee0ff;
+  --badge-text: #08131a;
+
+  /* ── элементы управления ── */
+  --progress-bg: #1e242e;
+  --progress-fill: #7ee0ff;
+  --slider-track: #2b3340;
+  --slider-thumb: #7ee0ff;
+  --checkbox-bg: #1e242e;
+  --checkbox-check: #7ee0ff;
+  --tab-bg: #11161d;
+  --tab-active-bg: #1e242e;
+  --icon-color: #c9d3e2;
+  --icon-color-hover: #ffffff;
+
+  /* ── типографика и ритм ── */
+  --font-size-base: 10px;
+  --font-size-small: 9px;
+  --line-height: 1.4;
+  --letter-spacing: 0.1px;
+  --font-weight-bold: 700;
+  --spacing-dense: 6px;
+  --spacing-loose: 26px;
+
+  /* ── скругления и анимация ── */
+  --radius: 8px;
+  --plate-radius: 14px;
+  --spacing: 16px;
+  --transition-duration: 180ms;
+}
+
+/* Кнопки плашки окна. */
+.window-plate .open { background: var(--accent); color: var(--accent-text); }
+.window-plate .close { background: var(--danger); color: #ffffff; }
+
+/* Кольцо фокуса только для клавиатуры (мышь его не показывает). */
+.text-input:focus-visible { outline-color: var(--focus-ring); }
+
+/* Наведение и выбор в списках. */
+.list-item:hover { background: var(--input); }
+.list-item:selected { background: var(--selection-bg); color: var(--selection-text); }
+
+/* Заголовок окна: подсветка при наведении. */
+.window-titlebar:hover { background: color-mix(in srgb, var(--card), white 6%); }
+
+/* Малое окно — компактные отступы (значение ширины окна в пикселях). */
+@media (max-width: 900px) {
+  :root { --spacing: 10px; --plate-height: 28px; }
+}
+
+/* Пользователь просил уменьшить анимацию — отключаем переходы. */
+@media (prefers-reduced-motion) {
+  .window-frame { transition: none; }
+}
+
+/* Светлая системная тема. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --text: #12161c;
+    --text-muted: #5a6474;
+  }
+}
+
+/* Высокая контрастность Windows: границы становятся явными. */
+@media (forced-colors) {
+  .window-frame { border-color: CanvasText; }
+}

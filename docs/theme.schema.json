@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endlessdesktop.local/theme.schema.json",
+  "title": "EndlessDesktop theme metadata",
+  "description": "Метаданные темы: блок @theme в комментарии CSS или файл theme.json рядом с .css.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Отображаемое имя темы."
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Автор темы."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+){0,3}$",
+      "description": "Версия темы, например 1.0.2."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Короткое описание."
+    },
+    "extends": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^\\/\\\\:*?\"<>|]+\\.?c?s?s?$",
+      "description": "Имя темы-родителя (файл в той же папке). Переменные родителя загружаются первыми."
+    },
+    "dark": {
+      "type": "boolean",
+      "default": true,
+      "description": "Тёмная ли тема. Влияет на prefers-color-scheme при отрисовке."
+    }
+  }
+}

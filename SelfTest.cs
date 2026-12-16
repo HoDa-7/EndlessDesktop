@@ -644,4 +644,92 @@ internal static class SelfTest
         Console.WriteLine(failed == 0 ? "TOKENS PASSED" : "TOKENS FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
+
+    /// Этап 6: документация и пример темы соответствуют движку.
+    public static int RunDocs()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        // Пример темы лежит рядом с приложением и обязан разбираться без ошибок.
+        string examplePath = System.IO.Path.Combine(AppContext.BaseDirectory, "themes", "example.css");
+        Check("docs: themes/example.css exists", System.IO.File.Exists(examplePath), examplePath);
+        if (System.IO.File.Exists(examplePath))
+        {
+            string css = System.IO.File.ReadAllText(examplePath);
+            var values = CssTheme.Parse(css, "example.css");
+            var errors = values.Diagnostics.Where(d => d.Severity == EndlessDesktop.Css.CssSeverity.Error).ToList();
+            Check("docs: example theme has no parse errors", errors.Count == 0,
+                string.Join("; ", errors.Select(e => e.ToString())));
+
+            var unknown = values.Diagnostics
+                .Where(d => d.Message.Contains("Неизвестный токен", StringComparison.Ordinal))
+                .Select(d => d.Message).ToList();
+            Check("docs: example uses only known tokens", unknown.Count == 0, string.Join("; ", unknown));
+
+            string[] required =
+            {
+                "accent-text", "accent-hover", "accent-active", "focus-ring", "link",
+                "selection-bg", "selection-text", "disabled", "disabled-opacity",
+                "success", "warning", "error", "info", "window-border-color", "divider",
+                "shadow-color", "shadow-blur", "backdrop-blur", "scrollbar-bg",
+                "scrollbar-thumb", "scrollbar-thumb-hover", "tooltip-bg", "tooltip-text",
+                "badge-bg", "badge-text", "progress-bg", "progress-fill", "slider-track",
+                "slider-thumb", "checkbox-bg", "checkbox-check", "tab-bg", "tab-active-bg",
+                "menu-shadow", "icon-color", "icon-color-hover", "font-size-base",
+                "font-size-small", "line-height", "letter-spacing", "font-weight-bold",
+                "spacing-dense", "spacing-loose"
+            };
+            var missing = required.Where(t => !values.RawVariables.ContainsKey(t)).ToList();
+            Check("docs: example covers every required token", missing.Count == 0, "missing: " + string.Join(", ", missing));
+            Check("docs: example declares @theme metadata", values.Metadata.Name.Length > 0, values.Metadata.Name);
+        }
+
+        // Документация и схема на месте (ищем вверх от папки сборки).
+        string? root = FindRepoRoot();
+        string docsPath = System.IO.Path.Combine(root ?? ".", "docs", "theming.md");
+        string schemaPath = System.IO.Path.Combine(root ?? ".", "docs", "theme.schema.json");
+
+        if (System.IO.File.Exists(docsPath))
+        {
+            string docs = System.IO.File.ReadAllText(docsPath);
+            Check("docs: theming.md documents the class map", docs.Contains("DOM-карта классов", StringComparison.Ordinal));
+            Check("docs: theming.md documents tokens", docs.Contains("--accent-text", StringComparison.Ordinal));
+            Check("docs: theming.md documents WinForms limitations",
+                docs.Contains("Ограничения WinForms", StringComparison.Ordinal));
+            Check("docs: theming.md documents live-reload", docs.Contains("без перезапуска", StringComparison.Ordinal));
+        }
+        else Check("docs: theming.md exists", false, docsPath);
+
+        if (System.IO.File.Exists(schemaPath))
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(schemaPath));
+            Check("docs: theme.schema.json is valid JSON", doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object);
+            Check("docs: schema describes extends",
+                doc.RootElement.GetProperty("properties").TryGetProperty("extends", out _));
+        }
+        else Check("docs: theme.schema.json exists", false, schemaPath);
+
+        Console.WriteLine(failed == 0 ? "DOCS PASSED" : "DOCS FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
+
+    /// Ищет корень репозитория (папку с EndlessDesktop.csproj) вверх от сборки.
+    private static string? FindRepoRoot()
+    {
+        try
+        {
+            var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+            for (int i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+                if (System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "EndlessDesktop.csproj")))
+                    return dir.FullName;
+        }
+        catch { }
+        return null;
+    }
 }
