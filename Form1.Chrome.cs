@@ -30,11 +30,13 @@ public partial class Form1
         public float Scale { get; }
     }
 
-    /// Масштаб кнопок, плашки и теней. Зависит от зума, но не уходит в крайности.
-    private float ChromeScale => Math.Clamp(_zoom, 0.4f, 4f);
+    /// Масштаб кнопок, плашки и теней. Следует за зумом без верхнего предела,
+    /// снизу ограничен только «чтобы элементы оставались видимыми».
+    private float ChromeScale => Math.Max(0.4f, _zoom);
 
-    /// При очень мелком масштабе кнопки не нужны (и не нажимаются).
-    private bool ChromeActive => _zoom >= 0.12f;
+    /// Кнопки доступны ВСЕГДА: раньше при мелком масштабе они исчезали и не нажимались,
+    /// из-за чего окно нельзя было ни закрыть, ни свернуть с плашки.
+    private bool ChromeActive => true;
 
     private ChromeRects ChromeOf(WindowManager.Entry e)
     {
@@ -146,17 +148,20 @@ public partial class Form1
 
             if (sel || hover(hoverT)) DrawGripMark(g, c.Grip, sel ? 1f : hoverT, s);
 
-            if (!_settings.ShowWindowTitleBar && hoverT <= 0.01f) continue;
-            DrawPlate(g, e, c, hoverT, appear);
+            // Выбранное окно показывает плашку всегда: иначе у «спрятанной» панели кнопки
+            // закрыть/свернуть были недоступны, пока курсор не попадёт точно в плашку.
+            if (!_settings.ShowWindowTitleBar && hoverT <= 0.01f && !sel) continue;
+            DrawPlate(g, e, c, hoverT, appear, sel);
         }
 
         static bool hover(float t) => t > 0.01f;
     }
 
-    private void DrawPlate(Graphics g, WindowManager.Entry e, ChromeRects c, float hoverT, float appear)
+    private void DrawPlate(Graphics g, WindowManager.Entry e, ChromeRects c, float hoverT, float appear, bool selected = false)
     {
         float s = c.Scale;
-        float pa = (_settings.ShowWindowTitleBar ? 1f : hoverT) * appear;
+        // Плашка выбранного окна видна всегда — кнопки должны быть доступны независимо от наведения.
+        float pa = (_settings.ShowWindowTitleBar || selected ? 1f : hoverT) * appear;
         if (pa <= 0.01f) return;
 
         var plate = c.Plate;
@@ -164,11 +169,13 @@ public partial class Form1
         _shadows.DrawPanel(g, plate, pr, Color.FromArgb((int)(222 * pa), 22, 22, 28), Color.FromArgb((int)(48 * pa), 255, 255, 255));
 
         int pad = Math.Max(3, (int)Math.Round(6 * s));
-        float btnAreaW = ChromeActive ? (plate.Right - c.Pin.Left + pad) * hoverT : 0f;
+        // Место под кнопки резервируется всегда, когда плашка видна: иначе подпись
+        // налезала на кнопки при невысоком hoverT.
+        float btnAreaW = plate.Right - c.Pin.Left + pad;
         bool pinnedMark = e.IsPinned && hoverT < 0.5f && ChromeActive;
         if (pinnedMark) btnAreaW = Math.Max(btnAreaW, c.Pin.Width + pad);
 
-        if ((_settings.ShowWindowTitleText || hoverT > 0.01f) && plate.Width > 60)
+        if ((_settings.ShowWindowTitleText || hoverT > 0.01f || selected) && plate.Width > 60)
         {
             using var fg = new SolidBrush(Color.FromArgb((int)(235 * pa), 236, 236, 242));
             var textRect = new RectangleF(plate.X + pr * 0.6f + pad, plate.Y,
@@ -181,9 +188,10 @@ public partial class Form1
         if (pinnedMark)
             UiIcons.Draw(g, UiIcon.PinFilled, new RectangleF(c.Close.X, c.Close.Y, c.Close.Width, c.Close.Height), Color.FromArgb((int)(235 * pa), Sx.Accent));
 
-        if (hoverT > 0.02f)
+        // Кнопки видны при любой видимой плашке (hoverT > 0), а не только при заметном наведении.
+        if (hoverT > 0f || selected)
         {
-            float ba = hoverT * appear;
+            float ba = Math.Max(hoverT, selected ? 1f : 0f) * appear;
             PlateButton(g, e, EntryPart.Pin, c.Pin, e.IsPinned ? UiIcon.PinFilled : UiIcon.Pin, ba, false, e.IsPinned);
             PlateButton(g, e, EntryPart.Open, c.Open, UiIcon.Expand, ba, false, false);
             PlateButton(g, e, EntryPart.Close, c.Close, UiIcon.Close, ba, true, false);

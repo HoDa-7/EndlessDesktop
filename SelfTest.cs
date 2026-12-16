@@ -12,6 +12,12 @@ namespace EndlessDesktop;
 /// (раньше из-за них не открывались Настройки) печатаются и дают ненулевой код возврата.
 internal static class SelfTest
 {
+    /// Консоль Windows по умолчанию в OEM-кодировке — кириллица в отчётах превращалась в «кракозябры».
+    private static void EnsureUtf8Console()
+    {
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
+    }
+
     /// Диагностика списка окон: что реально видит менеджер (hwnd, класс, заголовок, состояние превью).
     public static int DumpWindows()
     {
@@ -106,6 +112,7 @@ internal static class SelfTest
 
     public static int RunDialogs()
     {
+        EnsureUtf8Console();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
@@ -178,6 +185,66 @@ internal static class SelfTest
 
         foreach (var line in results) Console.WriteLine(line);
         Console.WriteLine(failed == 0 ? "SELFTEST PASSED" : "SELFTEST FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
+
+    /// Этап 2: инварианты и отсутствие искусственных лимитов.
+    /// Проверяется без окон: только модель раскладки, масштаба и размеров.
+    public static int RunInvariants()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  →  " + detail));
+        }
+
+        // Зум: никаких верхних/нижних пределов, кроме защиты от 0/NaN/Infinity.
+        Check("zoom: huge value is not clamped", UiConstants.SafeZoom(500f) == 500f);
+        Check("zoom: 0 becomes positive", UiConstants.SafeZoom(0f) > 0f);
+        Check("zoom: NaN becomes safe", !float.IsNaN(UiConstants.SafeZoom(float.NaN)));
+        Check("zoom: +Infinity becomes safe", !float.IsInfinity(UiConstants.SafeZoom(float.PositiveInfinity)));
+        Check("zoom: negative becomes positive", UiConstants.SafeZoom(-3f) > 0f);
+        Check("zoom: divisor is never zero", UiConstants.ZoomDivisor(0f) > 0f);
+
+        // Раскладка: несколько окон с ОДИНАКОВЫМ ClassName|Title сохраняются отдельно,
+        // и общее число записей не ограничено (раньше история обрезалась на 200).
+        var live = new List<WindowManager.SavedWindow>();
+        for (int i = 0; i < 600; i++)
+            live.Add(new WindowManager.SavedWindow
+            {
+                Id = "hwnd:" + (0x1000 + i).ToString("X"),
+                Uuid = "CabinetWClass|Downloads#0",
+                Title = "Downloads", ClassName = "CabinetWClass",
+                X = i * 10, Y = i * 5, W = 300, H = 200, Index = 0, Opacity = 255
+            });
+        var merged = WindowManager.MergeLayout(live, new List<WindowManager.SavedWindow>());
+        Check("layout: all 600 same-title windows kept (no 200 cap)", merged.Count == 600, "count=" + merged.Count);
+        Check("layout: keys are unique per HWND", merged.Select(w => w.Id).Distinct().Count() == 600);
+        Check("layout: separate windows do not share a key",
+            merged.Count(w => w.Title == "Downloads") == 600);
+
+        // История закрытых окон добавляется, но не перетирает живые записи с тем же ключом.
+        var history = new List<WindowManager.SavedWindow>
+        {
+            new() { Id = "hwnd:1000", Title = "Downloads", ClassName = "CabinetWClass", X = -1 },
+            new() { Id = "hwnd:DEAD", Title = "Closed", ClassName = "CabinetWClass", X = -2 }
+        };
+        var merged2 = WindowManager.MergeLayout(live, history);
+        Check("layout: live record wins over stale history",
+            merged2.Count == 601 && merged2.First(w => w.Id == "hwnd:1000").X == 0);
+        Check("layout: closed window position is remembered", merged2.Any(w => w.Id == "hwnd:DEAD"));
+
+        // Настройки: размеры окон/виджетов не «схлопываются» искусственными минимумами.
+        var s = new CanvasSettings();
+        s.Widgets.Add(new WidgetData { W = 1f, H = 1f });
+        s.Zoom = 250f;
+        var clone = s.Clone();
+        Check("settings: zoom 250 is not clamped", Math.Abs(clone.Zoom - 250f) < 0.01f, "zoom=" + clone.Zoom);
+        Check("settings: 1x1 widget stays > 0", clone.Widgets.Count == 1 && clone.Widgets[0].W > 0f);
+
+        Console.WriteLine(failed == 0 ? "INVARIANTS PASSED" : "INVARIANTS FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
 }

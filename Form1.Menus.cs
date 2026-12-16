@@ -391,7 +391,7 @@ public partial class Form1
     private void ZoomBy(float factor)
     {
         var center = new PointF((ClientSize.Width / 2f - _pan.X) / _zoom, (ClientSize.Height / 2f - _pan.Y) / _zoom);
-        float z = Math.Clamp(_targetZoom * factor, UiConstants.ZoomMin, UiConstants.ZoomMax);
+        float z = MathF.Max(UiConstants.ZoomEpsilon, _targetZoom * factor);
         _targetZoom = z;
         _targetPan = new PointF(ClientSize.Width / 2f - center.X * z, ClientSize.Height / 2f - center.Y * z);
         KickAnimation();

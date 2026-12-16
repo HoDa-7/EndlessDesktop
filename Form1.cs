@@ -407,7 +407,7 @@ public partial class Form1 : Form
     private void StartFlight(float zoom, PointF center, IntPtr openWhenDone)
     {
         _fz0 = Math.Max(0.0001f, _zoom);
-        _fz1 = Math.Clamp(zoom, UiConstants.ZoomMin, UiConstants.ZoomMax);
+        _fz1 = UiConstants.SafeZoom(zoom);
         _fc0 = new PointF((ClientSize.Width / 2f - _pan.X) / _fz0, (ClientSize.Height / 2f - _pan.Y) / _fz0);
         _fc1 = center;
         _panVelocity = PointF.Empty;
@@ -461,7 +461,7 @@ public partial class Form1 : Form
         float zFit = MathF.Min(ClientSize.Width * 0.96f / ww, ClientSize.Height * 0.94f / wh);
         // Никогда не приближаем сильнее 1:1 — иначе окно открывалось БОЛЬШЕ своего реального размера
         // (это и был баг «окно увеличивается при открытии»).
-        float z = Math.Clamp(MathF.Min(1f, MathF.Min(zReal, zFit)), UiConstants.ZoomMin, UiConstants.ZoomMax);
+        float z = MathF.Min(1f, MathF.Min(zReal, zFit));
 
         var center = new PointF(e.WorldRect.X + ww / 2f, e.WorldRect.Y + wh / 2f);
         _wm.BringToFront(e.Hwnd);
@@ -480,7 +480,7 @@ public partial class Form1 : Form
         // Окно уже показано системой — оставляем его как есть, но камера должна приехать к нему целиком.
         float ww = Math.Max(1f, e.WorldRect.Width), wh = Math.Max(1f, e.WorldRect.Height);
         float zFit = MathF.Min(ClientSize.Width * 0.94f / ww, ClientSize.Height * 0.92f / wh);
-        float z = Math.Clamp(MathF.Min(_zoom * 1.6f + 0.15f, zFit), UiConstants.ZoomMin, UiConstants.ZoomMax);
+        float z = MathF.Min(_zoom * 1.6f + 0.15f, zFit);
         // Если окно уже видно достаточно крупно, камеру не дёргаем — только подстраиваем под экран.
         if (zFit <= _zoom) z = _zoom;
 
@@ -574,8 +574,7 @@ public partial class Form1 : Form
         var b = ContentBounds();
         if (b.IsEmpty) { ResetView(); return; }
         float m = _settings.ZoomToFitMargin;
-        float z = Math.Clamp(Math.Min((ClientSize.Width - m * 2) / b.Width, (ClientSize.Height - m * 2) / b.Height),
-                             UiConstants.ZoomMin, UiConstants.ZoomMax);
+        float z = (float)Math.Min((ClientSize.Width - m * 2) / b.Width, (ClientSize.Height - m * 2) / b.Height);
         StartFlight(z, new PointF(b.X + b.Width / 2, b.Y + b.Height / 2), IntPtr.Zero);   // плавный «пролёт» вместо рывка
         ScheduleSave();
     }

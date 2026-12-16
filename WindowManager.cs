@@ -58,6 +58,13 @@ public sealed class WindowManager : IDisposable
 
         public string LayoutKey => ClassName + "|" + Title;
 
+        /// Стабильный идентификатор окна для раскладки. HWND уникален в пределах сеанса,
+        /// поэтому два проводника «Загрузки» больше не схлопываются в одну запись.
+        public string LayoutId = "";
+
+        /// Дополнительный стабильный ключ: переживает пересоздание HWND (после перезапуска приложения).
+        public string Uuid = "";
+
         /// Порядковый номер окна среди окон с тем же классом и заголовком (0 — первое).
         /// Нужен, чтобы два проводника «Загрузки» не занимали ОДНО И ТО ЖЕ место на холсте
         /// (раньше второе окно полностью перекрывало первое, и казалось, что «показан только один»).
@@ -69,8 +76,12 @@ public sealed class WindowManager : IDisposable
         public bool Shown => !IsForeground && !IsMinimized;
     }
 
-    private sealed class SavedWindow
+    /// Запись раскладки. Публичная, чтобы SelfTest проверял слияние на реальном типе.
+    public sealed class SavedWindow
     {
+        /// Стабильный ключ записи. Для живого окна это HWND (уникален в сеансе),
+        /// поэтому несколько проводников с одинаковым заголовком сохраняются отдельно.
+        public string Id { get; set; } = "";
         public string Title { get; set; } = "";
         public string ClassName { get; set; } = "";
         public float X { get; set; }
@@ -81,6 +92,8 @@ public sealed class WindowManager : IDisposable
         public bool IsPinned { get; set; }
         public int Opacity { get; set; } = 255;
         public int Index { get; set; }
+        /// Пользовательское имя окна, если задано (переживает смену HWND при перезапуске).
+        public string Uuid { get; set; } = "";
     }
 
     // ══════════════════════════════════════════════════════════
@@ -101,6 +114,13 @@ public sealed class WindowManager : IDisposable
     private readonly List<IntPtr> _hooks = new();
     private readonly Dictionary<IntPtr, long> _spawnDebounce = new();
     private readonly Dictionary<uint, (long Tick, string? Name)> _procCache = new();
+
+    /// Записи раскладки, уже занятые окнами в этом сеансе: две записи с одинаковым Id
+    /// не должны достаться двум окнам (иначе окна вставали друг на друга).
+    private readonly HashSet<string> _claimedLayoutIds = new();
+
+    private static string IdOf(SavedWindow? w, string fallback = "")
+        => w is null ? fallback : (w.Id.Length > 0 ? w.Id : w.Uuid);
 
     private Control _control = null!;
     private NativeMethods.WinEventDelegate? _hookProc;
@@ -397,9 +417,15 @@ public sealed class WindowManager : IDisposable
             // Окна с одинаковыми классом и заголовком (два проводника «Загрузки», два документа)
             // получают РАЗНЫЕ места: раньше оба читали одну запись раскладки и ложились друг на друга.
             int dup = _entries.Count(e => e.ClassName == cls && e.Title == title);
+            string layoutId = "hwnd:" + h.ToString("X");
+            // Uuid переживает перезапуск: HWND меняется, а класс/заголовок/номер дубликата — нет.
+            string uuid = cls + "|" + title + "#" + dup;
 
             _layoutCache ??= LoadLayout();
-            var saved = _layoutCache.Find(w => w.Title == title && w.ClassName == cls && w.Index == dup);
+            // Сначала точное совпадение по HWND (в пределах сеанса), затем — по стабильному Uuid.
+            var saved = _layoutCache.Find(w => w.Id == layoutId && !_claimedLayoutIds.Contains(w.Id))
+                        ?? _layoutCache.Find(w => w.Id.Length == 0 && w.Uuid.Length > 0
+                                                   && w.Uuid == uuid && !_claimedLayoutIds.Contains(IdOf(w)));
 
             RectangleF world;
             bool pinned = false;
@@ -407,10 +433,13 @@ public sealed class WindowManager : IDisposable
 
             if (saved != null && saved.W > 50 && saved.H > 50)
             {
-                float w = saved.W;
-                world = new RectangleF(saved.X, saved.Y, w, w / aspect);
+                // Сохраняем ОБА размера: раньше высота пересчитывалась из ширины, и окно «прыгало»
+                // при любой смене пропорций (свёрнутое окно отдавало другую рамку).
+                float sw = saved.W > 1f ? saved.W : 1f;
+                float sh = saved.H > 1f ? saved.H : sw / aspect;
+                world = new RectangleF(saved.X, saved.Y, sw, sh);
                 pinned = saved.IsPinned;
-                if (saved.Opacity is >= 50 and <= 255) opacity = saved.Opacity;
+                if (saved.Opacity is >= 0 and <= 255) opacity = saved.Opacity;
             }
             else
             {
@@ -419,6 +448,7 @@ public sealed class WindowManager : IDisposable
                 while (_entries.Any(e => e.WorldRect.IntersectsWith(RectangleF.Inflate(world, 8f, 8f))))
                     world = new RectangleF(world.X + world.Width + 40f, world.Y, world.Width, world.Height);
             }
+            _claimedLayoutIds.Add(IdOf(saved, layoutId));
 
             var entry = new Entry
             {
@@ -426,6 +456,8 @@ public sealed class WindowManager : IDisposable
                 AspectRatio = aspect, IsPinned = pinned, Opacity = opacity,
                 RealW = r.Width, RealH = r.Height,
                 DuplicateIndex = dup,
+                LayoutId = layoutId,
+                Uuid = uuid,
                 IsMinimized = NativeMethods.IsIconic(h),
                 BornTick = Environment.TickCount64
             };
@@ -715,7 +747,7 @@ public sealed class WindowManager : IDisposable
 
     public IntPtr GetWindowAt(Point worldPoint, float zoom, PointF pan, int titleBarHeight)
     {
-        float titleWorld = titleBarHeight > 0 ? titleBarHeight / Math.Max(UiConstants.ZoomMin, zoom) : 0f;
+        float titleWorld = titleBarHeight > 0 ? titleBarHeight / UiConstants.ZoomDivisor(zoom) : 0f;
         for (int pass = 0; pass < 2; pass++)
         {
             bool pinned = pass == 0;
@@ -746,9 +778,10 @@ public sealed class WindowManager : IDisposable
         var e = Find(hwnd);
         if (e == null) return;
         float aspect = e.AspectRatio > 0.05f ? e.AspectRatio : 16f / 9f;
-        float nw = Math.Max(120, w);
+        // Искусственного минимума нет: держим только инвариант «> 0» и пропорции реального окна.
+        float nw = w > 1f ? w : 1f;
         float nh = nw / aspect;
-        if (nh < 80) { nh = 80; nw = nh * aspect; }
+        if (!(nh > 1f)) { nh = 1f; nw = nh * aspect; }
         e.WorldRect = new RectangleF(e.WorldRect.X, e.WorldRect.Y, nw, nh);
         e.Dirty = true;
         HasPendingChanges = true;
@@ -932,6 +965,7 @@ public sealed class WindowManager : IDisposable
             _hwndSet.Clear();
             _spawnDebounce.Clear();
             _layoutCache = null;
+            _claimedLayoutIds.Clear();
 
             NativeMethods.EnumWindows((h, _) => { TryAdd(h); return true; }, IntPtr.Zero);
             EntriesChanged?.Invoke();
@@ -949,6 +983,7 @@ public sealed class WindowManager : IDisposable
         _spawnDebounce.Clear();
         _procCache.Clear();
         _layoutCache = null;
+        _claimedLayoutIds.Clear();
     }
 
     public void SaveLayout(bool force = false)
@@ -957,22 +992,16 @@ public sealed class WindowManager : IDisposable
         if (!force && !HasPendingChanges) return;   // параметр force раньше ничего не делал: файл переписывался каждые 0,6 с
         try
         {
-            var list = _entries.Select(e => new SavedWindow
+            var live = _entries.Select(e => new SavedWindow
             {
+                Id = e.LayoutId, Uuid = e.Uuid,
                 Title = e.Title, ClassName = e.ClassName,
                 X = e.WorldRect.X, Y = e.WorldRect.Y, W = e.WorldRect.Width, H = e.WorldRect.Height,
                 Aspect = e.AspectRatio, IsPinned = e.IsPinned, Opacity = e.Opacity, Index = e.DuplicateIndex
             }).ToList();
 
-            // Позиции окон, закрытых сейчас, не теряем (до 200 записей): пригодятся, когда окно откроют снова.
             _layoutCache ??= LoadLayout();
-            // Ключ включает номер дубликата — иначе позиции второго/третьего окна с тем же заголовком терялись.
-            var seen = new HashSet<string>(list.Select(s => s.ClassName + "|" + s.Title + "#" + s.Index));
-            foreach (var old in _layoutCache)
-            {
-                if (list.Count >= 200) break;
-                if (seen.Add(old.ClassName + "|" + old.Title + "#" + old.Index)) list.Add(old);
-            }
+            var list = MergeLayout(live, _layoutCache);
 
             if (File.Exists(_layoutPath)) File.Copy(_layoutPath, AppPaths.LayoutBak, overwrite: true);
             string tmp = _layoutPath + ".tmp";
@@ -984,6 +1013,24 @@ public sealed class WindowManager : IDisposable
         }
         catch (Exception ex) { Logger.Error("WindowManager.SaveLayout", ex); }
     }
+
+    /// Сливает живые записи раскладки с историей закрытых окон.
+    /// Ключ — HWND/UUID (не ClassName|Title), поэтому несколько проводников с одинаковым
+    /// заголовком сохраняются отдельно. Число записей не ограничивается.
+    public static List<SavedWindow> MergeLayout(List<SavedWindow> live, List<SavedWindow> history)
+    {
+        var list = new List<SavedWindow>(live);
+        var seen = new HashSet<string>(live.Select(KeyOf));
+        foreach (var old in history)
+        {
+            string key = KeyOf(old);
+            if (key.Length == 0) continue;   // запись без идентификатора бесполезна
+            if (seen.Add(key)) list.Add(old);
+        }
+        return list;
+    }
+
+    private static string KeyOf(SavedWindow w) => w.Id.Length > 0 ? w.Id : w.Uuid;
 
     private List<SavedWindow> LoadLayout()
     {

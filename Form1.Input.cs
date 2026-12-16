@@ -82,10 +82,12 @@ public partial class Form1
         if (e.Button == MouseButtons.Right) { ShowContextMenu(HitTest(e.Location), e.Location); return; }
         if (e.Button != MouseButtons.Left) return;
 
+        // Панели холста (миникарта, HUD, панель рисования) забирают клик ПЕРВЫМИ и никогда не
+        // перекрываются окнами: иначе клик по панели «проваливался» в мир под ней.
         if (_settings.ShowMinimap && MinimapRect.Contains(e.Location))
         { _drag = DragMode.Minimap; NavigateMinimap(e.Location); Capture = true; return; }
 
-        if (_settings.ShowHUD && _hudRect.Contains(e.Location))
+        if (_settings.ShowHUD && !_hudRect.IsEmpty && _hudRect.Contains(e.Location))
         { _drag = DragMode.MoveHud; Capture = true; return; }
 
         var target = HitTest(e.Location, out var part);
@@ -233,7 +235,8 @@ public partial class Form1
                     break;
 
                 case DragMode.ResizeWindow when _dragTarget is WindowManager.Entry rw:
-                    float nw = Math.Max(160, _dragSize.X + world.X - _dragWorld.X);
+                    // Без искусственного минимума: держим только «> 0» (деление на aspect ниже).
+                    float nw = Math.Max(1f, _dragSize.X + world.X - _dragWorld.X);
                     _wm.ResizeWindow(rw.Hwnd, nw, nw / Math.Max(0.05f, _dragAspect));
                     break;
 
@@ -243,8 +246,8 @@ public partial class Form1
                     break;
 
                 case DragMode.ResizeWidget when _dragTarget is WidgetData w:
-                    w.W = Math.Max(80, _dragSize.X + world.X - _dragWorld.X);
-                    w.H = Math.Max(50, _dragSize.Y + world.Y - _dragWorld.Y);
+                    w.W = Math.Max(1f, _dragSize.X + world.X - _dragWorld.X);
+                    w.H = Math.Max(1f, _dragSize.Y + world.Y - _dragWorld.Y);
                     break;
 
                 case DragMode.MoveZone when _dragTarget is WorkspaceZone z:
@@ -252,8 +255,8 @@ public partial class Form1
                     break;
 
                 case DragMode.ResizeZone when _dragTarget is WorkspaceZone z:
-                    z.W = Math.Max(200, _dragSize.X + world.X - _dragWorld.X);
-                    z.H = Math.Max(150, _dragSize.Y + world.Y - _dragWorld.Y);
+                    z.W = Math.Max(1f, _dragSize.X + world.X - _dragWorld.X);
+                    z.H = Math.Max(1f, _dragSize.Y + world.Y - _dragWorld.Y);
                     break;
 
                 case DragMode.MoveFile when _dragTarget is DroppedFile f:
@@ -324,14 +327,15 @@ public partial class Form1
 
         if (!_drawMode && ModifierKeys == Keys.Control && HitTest(e.Location) is WindowManager.Entry win)
         {
-            win.Opacity = Math.Clamp(win.Opacity + (e.Delta > 0 ? 15 : -15), 50, 255);
+            // Прозрачность: 0..255 без искусственного «не ниже 50» — окно можно сделать совсем прозрачным.
+            win.Opacity = Math.Clamp(win.Opacity + (e.Delta > 0 ? 15 : -15), 0, 255);
             _wm.HasPendingChanges = true;   // иначе раскладка с новой прозрачностью не сохранялась
             KickAnimation();
             ScheduleSave();
             return;
         }
 
-        _targetZoom = Math.Clamp(_targetZoom * MathF.Exp(e.Delta * 0.0012f), UiConstants.ZoomMin, UiConstants.ZoomMax);
+        _targetZoom = MathF.Max(UiConstants.ZoomEpsilon, _targetZoom * MathF.Exp(e.Delta * 0.0012f));
         _targetPan = new PointF(e.X - world.X * _targetZoom, e.Y - world.Y * _targetZoom);
         KickAnimation();
         ScheduleSave();

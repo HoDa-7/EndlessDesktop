@@ -20,6 +20,13 @@ internal static class Program
             return;
         }
 
+        // Проверка инвариантов этапа 2: масштаб, размеры, раскладка по HWND.
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-invariants", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.RunInvariants();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();
