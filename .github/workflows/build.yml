@@ -1,0 +1,22 @@
+name: Build
+on:
+  push: { branches: [master, main] }
+  pull_request: { branches: [master, main] }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build (Release, warnings as errors)
+        run: dotnet build -c Release /p:TreatWarningsAsErrors=true --nologo
+      - name: Self-tests
+        shell: pwsh
+        run: |
+          $exe = "bin\Release\net8.0-windows\EndlessDesktop.exe"
+          foreach ($t in "css","theme","selectors","tokens","docs","invariants","integration","dialogs") {
+            & $exe "--selftest-$t"
+            if ($LASTEXITCODE -ne 0) { throw "selftest-$t FAILED (exit $LASTEXITCODE)" }
+          }
+          Write-Host "All self-tests passed."
