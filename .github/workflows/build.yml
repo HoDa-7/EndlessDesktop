@@ -14,9 +14,11 @@ jobs:
       - name: Self-tests
         shell: pwsh
         run: |
+          # OutputType=WinExe: `& exe` не ждёт завершения GUI-приложения,
+          # поэтому запускаем через Start-Process -Wait и читаем ExitCode.
           $exe = "bin\Release\net8.0-windows\EndlessDesktop.exe"
           foreach ($t in "css","theme","selectors","tokens","docs","invariants","integration","dialogs") {
-            & $exe "--selftest-$t"
-            if ($LASTEXITCODE -ne 0) { throw "selftest-$t FAILED (exit $LASTEXITCODE)" }
+            $p = Start-Process -FilePath $exe -ArgumentList "--selftest-$t" -NoNewWindow -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "selftest-$t FAILED (exit $($p.ExitCode))" }
           }
           Write-Host "All self-tests passed."
