@@ -183,6 +183,62 @@ internal static class SelfTest
             Check("ModEditorForm(" + id + ")", () => new ModEditorForm(id));
         }
 
+        // Переключение вкладок Настроек: каждый таб щёлкается RoundButton'ом, как мышью (реальный
+        // путь Click -> ShowSection(Tag)). Форма реально показывается (消息-петля, событие Shown,
+        // fade-анимация). Вотчдог роняет процесс, если UI-поток завис > 8с.
+        {
+            var form = new SettingsForm(CanvasSettings.Load());
+            var nav = new List<RoundButton>();
+            void Collect(Control c)
+            {
+                foreach (Control ch in c.Controls)
+                {
+                    if (ch is RoundButton rb && rb.Tag is string) nav.Add(rb);
+                    Collect(ch);
+                }
+            }
+            Collect(form);
+
+            var watchdog = new System.Threading.Timer(_ =>
+            {
+                Console.WriteLine("TAB-HANG watchdog fired (UI thread stuck > 8s)");
+                Environment.Exit(2);
+            }, null, 8000, System.Threading.Timeout.Infinite);
+
+            try
+            {
+                form.Show();
+                Application.DoEvents();
+                if (nav.Count == 0)
+                    throw new Exception("nav buttons not found");
+
+                foreach (var b in nav)
+                {
+                    var key = (string)b.Tag!;
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    // Реальный путь: щелчок по кнопке -> ShowSection((string)Tag).
+                    typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.NonPublic)?.Invoke(b, new object[] { EventArgs.Empty });
+                    // Прокручиваем петлю, чтобы фоновые задачи (ScanAsync) успели отработать.
+                    for (int i = 0; i < 20; i++) Application.DoEvents();
+                    sw.Stop();
+                    Console.WriteLine($"  tab '{key}' switched in {sw.ElapsedMilliseconds} ms");
+                }
+                results.Add("OK    SettingsForm tab switching");
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                results.Add("FAIL  SettingsForm tab switching  →  " + ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                watchdog.Dispose();
+                try { form.Close(); } catch { }
+                form.Dispose();
+            }
+        }
+
         foreach (var line in results) Console.WriteLine(line);
         Console.WriteLine(failed == 0 ? "SELFTEST PASSED" : "SELFTEST FAILED: " + failed);
         return failed == 0 ? 0 : 1;

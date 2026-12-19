@@ -330,6 +330,9 @@ public class CanvasSettings
 
     // ── Сохранение / загрузка ───────────────────────────────────
     private static string? _lastSavedJson;
+    // Сериализует параллельные Save() (таймер автосохранения + диалог настроек): иначе last-writer-wins
+    // гонка на _lastSavedJson/Current.
+    private static readonly object _saveLock = new();
 
     public void Save()
     {
@@ -338,17 +341,21 @@ public class CanvasSettings
             AppPaths.Init();
             string json = JsonSerializer.Serialize(this, Json);
 
-            // Ничего не изменилось с прошлого сохранения — диск не трогаем (автосохранение каждые N секунд).
-            if (json != _lastSavedJson || !File.Exists(AppPaths.Settings))
+            lock (_saveLock)
             {
-                RefreshBackup();
-                AppPaths.WriteAtomic(AppPaths.Settings, json);
-                _lastSavedJson = json;
+                // Ничего не изменилось с прошлого сохранения — диск не трогаем (автосохранение каждые N секунд).
+                if (json != _lastSavedJson || !File.Exists(AppPaths.Settings))
+                {
+                    RefreshBackup();
+                    AppPaths.WriteAtomic(AppPaths.Settings, json);
+                    _lastSavedJson = json;
+                }
+
+                Current = this;
             }
 
             ApplyAutoStart();
             ApplyRuntimeConfig();
-            Current = this;
         }
         catch (Exception ex) { Logger.Error("Settings.Save", ex); }
     }

@@ -43,6 +43,8 @@ public partial class Form1 : Form
     private bool _painted;
     private bool _dwmFlushUnreliable;
     private System.Windows.Forms.Timer? _safeTimer;
+    private readonly object _frameTimerLock = new();
+ private System.Threading.Timer? _frameTimer;
     private long _lastErrorLogTick;
     private readonly System.Windows.Forms.Timer _widgetTimer = new() { Interval = 1000 };
     private readonly System.Windows.Forms.Timer _slideshowTimer = new() { Interval = 10000 };
@@ -58,6 +60,10 @@ public partial class Form1 : Form
     private object? _dragTarget, _hover;
     private PointF _dragWorld, _dragOffset, _dragSize;
     private float _dragAspect;
+    /// Границы мира, зафиксированные в момент начала перетаскивания. Прилипание к краям
+    /// идёт по ним, а не по текущему виду камеры — иначе объект «прилипает» к экрану и
+    /// VISUALLY замирает относительно камеры при перетаскивании к краю вида.
+    private RectangleF _dragSnapBounds;
     private Point _lastMouse, _marqueeStart;
     private Rectangle _marquee;
     private long _lastMoveTick, _lastHoverTick;
@@ -354,6 +360,12 @@ public partial class Form1 : Form
             Logger.Log("Кадровый цикл: аварийный режим (safe-mode.txt)");
             return;
         }
+        // Кадры идут от таймера с высоким разрешением, который ПИЩЕТ WM_PAINT (приоритет 0, всегда
+        // диспетчеризуется, не подавляется DoEvents). Это единственный надёжный способ гнать кадровый
+        // цикл во время жеста: Application.Idle срабатывает только когда очередь пуста, а при непрерывном
+        // движении мыши очередь забита WM_MOUSEMOVE/WM_MOUSEWHEEL — Idle не приходит, WM_TIMER (низкий
+        // приоритет) тоже голодает. Отсюда «прилипают» DWM-превью и телепорт после отпускания.
+        StartFrameTimer();
         Application.Idle += OnIdleFrame;
     }
 
@@ -361,8 +373,44 @@ public partial class Form1 : Form
     {
         if (_safeTimer != null) { _safeTimer.Stop(); _safeTimer.Dispose(); _safeTimer = null; }
         else if (_idleHooked) Application.Idle -= OnIdleFrame;
+        StopFrameTimer();
         _idleHooked = false;
         _frameWanted.Reset();
+    }
+
+    // Высокорезкий таймер кадров: пинает WM_PAINT, чтобы цикл рисования крутился даже при забитой
+    // очереди ввода. Запускается на время жеста/полёта, глушится, когда всё успокоилось.
+    private void StartFrameTimer()
+    {
+        lock (_frameTimerLock)
+        {
+            _frameTimer ??= new System.Threading.Timer(OnFrameTimerTick, null, Timeout.Infinite, Timeout.Infinite);
+            _frameTimer.Change(8, 8);
+        }
+    }
+
+    private void StopFrameTimer()
+    {
+        lock (_frameTimerLock) { _frameTimer?.Change(Timeout.Infinite, Timeout.Infinite); }
+    }
+
+    private void OnFrameTimerTick(object? state)
+    {
+        // Тик приходит из пула потоков: маршалим в UI-поток и тянем кадр НАПРЯМУЮ (RenderLoop сам
+        // обновляет DWM-превью через FlushNow и перерисовывает холст). BeginInvoke — приоритетная
+        // очередь, WM_MOUSEMOVE её не переполняет, поэтому кадр идёт даже при непрерывном движении мыши.
+        if (IsDisposed || !IsHandleCreated) return;
+        // Кадры нужны только пока идёт анимация/жест/полёт — иначе не будим UI Thread лишний раз.
+        if (_drag == DragMode.None && !_flightActive && !_frameWanted.IsSet) { StopFrameTimer(); return; }
+        try { BeginInvoke(new Action(RenderFrame)); } catch { }
+    }
+
+    private void RenderFrame()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (_drag == DragMode.None && !_flightActive && !_frameWanted.IsSet) { StopFrameTimer(); return; }
+        try { RenderLoop(); }
+        catch (Exception ex) { LogFrameError("RenderLoop(frame)", ex); }
     }
 
     private void OnIdleFrame(object? sender, EventArgs e)
@@ -414,6 +462,9 @@ public partial class Form1 : Form
         if (!IsHandleCreated || IsDisposed || _frameWanted.IsSet) return;
         _lastFrame = _clock.Elapsed.TotalSeconds;
         _frameWanted.Set();
+        // Во время жеста Application.Idle не срабатывает (очередь забита вводом), поэтому кадры
+        // должен тянуть высокорезкий таймер — иначе превью «прилипают» к камере и телепортируются после отпускания.
+        if (_drag != DragMode.None || _flightActive) StartFrameTimer();
     }
 
     // ─────────── полёт камеры ───────────

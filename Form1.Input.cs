@@ -154,6 +154,11 @@ public partial class Form1
                 break;
         }
 
+        // Фиксируем границы мира для прилипания к краям ОДИН раз на начало перетаскивания.
+        // Иначе SnapToScreen привязывал бы объект к текущему виду камеры, и при перетаскивании
+        // к краю экрана объект «замерзал» относительно камеры вместо движения в мире.
+        _dragSnapBounds = _settings.SnapToScreen ? ContentBounds() : RectangleF.Empty;
+
         Capture = true;
         KickAnimation();
         Invalidate();
@@ -423,9 +428,10 @@ public partial class Form1
                 if (Math.Abs(pos.Y - r.Top) < tol) { pos.Y = r.Top; AddGuide(r.Left, r.Top, r.Right, r.Top); }
             }
 
-        if (_settings.SnapToScreen)
+        if (_settings.SnapToScreen && !_dragSnapBounds.IsEmpty)
         {
-            var v = ViewWorld;
+            // Границы зафиксированы в начале перетаскивания (см. OnMouseDown) — мир, а не вид камеры.
+            var v = _dragSnapBounds;
             if (Math.Abs(pos.X - v.Left) < tol) pos.X = v.Left;
             if (Math.Abs(pos.Y - v.Top) < tol) pos.Y = v.Top;
             if (Math.Abs(pos.X + size.Width - v.Right) < tol) pos.X = v.Right - size.Width;

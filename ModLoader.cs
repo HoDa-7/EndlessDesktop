@@ -466,6 +466,9 @@ public sealed class GuardedMod : IWidgetMod, IWidgetModEditable, IWidgetModInfo
     private int _failStreak;
     private volatile bool _recompiling;
     private bool _updating;
+    // Сериализует мутации _failStreak/_version/_codeHash/_recompiling между UI-потоком (Draw/Update/TryEdit)
+    // и фоновым Task.Run перезапуска: раньше поля писались из двух потоков без синхронизации.
+    private readonly object _stateLock = new();
 
     public bool Disabled { get; private set; }
     public string? Error { get; private set; }
@@ -554,31 +557,39 @@ public sealed class GuardedMod : IWidgetMod, IWidgetModEditable, IWidgetModInfo
 
     private void Fail(Exception ex, string where, WidgetData? data)
     {
-        _failStreak++;
-        Logger.Error($"Mod.{where} {(_modId.Length > 0 ? _modId : Name)}", ex);
-        if (_failStreak >= MaxFailStreak && !Disabled)
+        bool trip;
+        lock (_stateLock)
         {
-            Disabled = true;
-            Error = ex.Message;
-            if (data != null) data.LoadError = Lang.Tr("Мод отключён после повторяющихся ошибок.", "The mod was disabled after repeated errors.");
+            _failStreak++;
+            trip = _failStreak >= MaxFailStreak && !Disabled;
+            if (trip) { Disabled = true; Error = ex.Message; }
         }
+        Logger.Error($"Mod.{where} {(_modId.Length > 0 ? _modId : Name)}", ex);
+        if (trip && data != null)
+            data.LoadError = Lang.Tr("Мод отключён после повторяющихся ошибок.", "The mod was disabled after repeated errors.");
     }
 
     private void MaybeReload()
     {
-        if (_modId.Length == 0 || _recompiling) return;
+        if (_modId.Length == 0) return;
 
         int ver = ModCatalog.Version;
-        if (ver == _version) return;
+        string? code;
+        string hash;
+        lock (_stateLock)
+        {
+            if (_recompiling) return;
+            if (ver == _version) return;
 
-        string? code = ModCatalog.CodeOf(_modId);
-        _version = ver;
-        if (code == null) return;
+            code = ModCatalog.CodeOf(_modId);
+            _version = ver;
+            if (code == null) return;
 
-        string hash = ModLoader.Hash(code);
-        if (hash == _codeHash) return;
-        _codeHash = hash;
-        _recompiling = true;
+            hash = ModLoader.Hash(code);
+            if (hash == _codeHash) return;
+            _codeHash = hash;
+            _recompiling = true;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -588,17 +599,15 @@ public sealed class GuardedMod : IWidgetMod, IWidgetModEditable, IWidgetModInfo
                 if (fresh != null)
                 {
                     _inner = fresh;
-                    Disabled = false;
-                    _failStreak = 0;
-                    Error = null;
+                    lock (_stateLock) { Disabled = false; _failStreak = 0; Error = null; }
                 }
             }
             catch (Exception ex)
             {
-                Error = ex.Message;
+                lock (_stateLock) { Error = ex.Message; }
                 Logger.Error("Mod.Reload " + _modId, ex);
             }
-            finally { _recompiling = false; }
+            finally { lock (_stateLock) { _recompiling = false; } }
         });
     }
 

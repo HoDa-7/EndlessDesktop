@@ -91,10 +91,12 @@ public static class CssStateBinder
     public static void Track(Control root)
     {
         if (root == null) return;
+        // Идемпотентность — по факту подключения (Hooks), а не по Tag: Tag занят под данные приложения
+        // (например, ключ вкладки у кнопок навигации Настроек). Раньше здесь писали Tag="css-tracked"
+        // и затирали эти ключи — все вкладки щёлкали в одну и ту же секцию.
+        lock (Gate) { if (Hooks.ContainsKey(root)) return; }
         Attach(root);
         foreach (Control child in root.Controls) Track(child);
-        if (root.Tag as string == "css-tracked") return;
-        root.Tag = "css-tracked";
         root.ControlAdded += (s, e) => { if (e.Control is { } added) Track(added); };
     }
 

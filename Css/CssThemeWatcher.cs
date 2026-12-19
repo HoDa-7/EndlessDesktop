@@ -67,7 +67,9 @@ public sealed class CssThemeWatcher : IDisposable
                 IncludeSubdirectories = false,
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName
                              | NotifyFilters.Size | NotifyFilters.CreationTime,
-                Filter = "*.css",
+                // "*.*", а не "*.css": sidecar theme.json рядом с темой должен доходить до Schedule,
+                // иначе ветка isSidecar и live-reload метаданных из theme.json недостижимы.
+                Filter = "*.*",
                 EnableRaisingEvents = true
             };
             _watcher.Changed += OnChanged;
