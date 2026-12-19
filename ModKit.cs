@@ -86,8 +86,14 @@ public static class ModKit
 
     // ───────────────────────── виджеты ─────────────────────────
 
-    /// Радиус скругления виджетов с учётом масштаба холста.
-    public static float Radius(float zoom) => Math.Max(2f, CanvasSettings.Current.WidgetCornerRadius * zoom);
+    /// Радиус скругления виджетов: токен темы .widget / --widget-radius важнее настройки JSON.
+    public static float Radius(float zoom)
+    {
+        string cls = Css.CssDom.Widget;
+        double themed = Css.CssSkin.Number(cls, "border-radius", double.NaN);
+        if (!double.IsNaN(themed)) return (float)Math.Max(0, themed);
+        return Math.Max(2f, CanvasSettings.Current.WidgetCornerRadius * zoom);
+    }
 
     /// Цвет с учётом общей прозрачности виджетов из настроек.
     public static Color Faded(Color c)
@@ -103,13 +109,20 @@ public static class ModKit
         var smoothing = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        string cls = Css.CssDom.Widget + " " + Css.CssDom.WidgetBody;
         using var path = Round(r, Radius(zoom));
-        using var fill = new SolidBrush(Faded(w.BgColor));
-        g.FillPath(fill, path);
+        Color fill = Css.CssSkin.Color(cls, "background", w.BgColor);
+        using var brush = new SolidBrush(Faded(fill));
+        g.FillPath(brush, path);
 
         bool dark = CanvasSettings.Current.Theme != AppTheme.Light;
-        using var border = new Pen(Color.FromArgb(50, dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0), 1f);
-        g.DrawPath(border, path);
+        Color defaultBorder = Color.FromArgb(50, dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0);
+        Color borderColor = Css.CssSkin.Color(cls, "border-color", defaultBorder);
+        if (borderColor.A > 0)
+        {
+            using var border = new Pen(borderColor, 1f);
+            g.DrawPath(border, path);
+        }
         g.SmoothingMode = smoothing;
     }
 
@@ -120,15 +133,18 @@ public static class ModKit
         value = Math.Clamp(value, 0f, 100f);
         int size = Math.Min(area.Width, area.Height);
         var rect = new Rectangle(area.X + (area.Width - size) / 2, area.Y + (area.Height - size) / 2, size, size);
-        float thickness = Math.Max(2f, size * 0.1f);
+        string cls = "gauge";
+        float thickness = Math.Max(2f, (float)Css.CssSkin.Number(cls, "border-width", size * 0.1));
         var inner = new RectangleF(rect.X + thickness / 2, rect.Y + thickness / 2, rect.Width - thickness, rect.Height - thickness);
         if (inner.Width <= 1) return;
 
-        using (var bg = new Pen(Color.FromArgb(40, 255, 255, 255), thickness)) g.DrawEllipse(bg, inner);
+        Color track = Css.CssSkin.Color(cls, "background", Color.FromArgb(40, 255, 255, 255));
+        using (var bg = new Pen(track, thickness)) g.DrawEllipse(bg, inner);
         float sweep = Math.Min(value * 3.6f, 359.9f);
         if (sweep > 0.5f)
         {
-            using var fg = new Pen(accent, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            Color fill = Css.CssSkin.Color(cls, "color", accent);
+            using var fg = new Pen(fill, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawArc(fg, inner, -90, sweep);
         }
         g.DrawString(text, font, textBrush, rect, Center);

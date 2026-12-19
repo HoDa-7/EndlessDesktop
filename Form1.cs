@@ -145,7 +145,24 @@ public partial class Form1 : Form
         KeyUp += OnKeyUp;
         DragEnter += OnDragEnter;
         DragDrop += OnDragDrop;
-        Resize += (s, e) => { _ = RebuildWallpaperAsync(); Invalidate(); };
+        Resize += (s, e) =>
+        {
+            // @media (min-width/max-width) считается по размеру окна, а не по монитору.
+            Css.CssSkin.SetViewport(ClientSize.Width, ClientSize.Height);
+            _ = RebuildWallpaperAsync();
+            Invalidate();
+        };
+        CssTheme.MediaChanged += OnCssMediaChanged;
+    }
+
+    /// Контекст @media сменился (окно изменило размер): Sx уже пересобран — обновляем кисти и кисти-текст.
+    private void OnCssMediaChanged()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) { BeginInvoke(new Action(OnCssMediaChanged)); return; }
+        RebuildThemeResources();
+        KickAnimation();
+        Invalidate();
     }
 
     // ═══════════════════════════════════════════════════════════

@@ -108,14 +108,18 @@ public static class WidgetsRenderer
         if (r.Width < 8 || r.Height < 8) return;
 
         float mul = Math.Clamp(opacity / 255f, 0f, 1f);
-        int radius = Math.Max(1, (int)(CornerRadius * zoom));
+        // Классы виджета: тема может задать радиус, фон и рамку независимо от JSON-настроек.
+        string cls = Css.CssDom.Widget + " " + Css.CssDom.WidgetBody;
+        int radius = Css.CssSkin.Int(cls, "border-radius", Math.Max(1, (int)(CornerRadius * zoom)));
 
         RoundInto(Path, r, radius);
         if (w.BgColor.A > 0)
         {
-            BgBrush.Color = Color.FromArgb((int)(w.BgColor.A * mul), w.BgColor);
+            Color bg = Css.CssSkin.Color(cls, "background", w.BgColor);
+            BgBrush.Color = Color.FromArgb((int)(bg.A * mul), bg);
             g.FillPath(BgBrush, Path);
             var border = dark ? Color.FromArgb(50, 255, 255, 255) : Color.FromArgb(50, 0, 0, 0);
+            border = Css.CssSkin.Color(cls, "border-color", border);
             BorderPen.Color = Color.FromArgb((int)(border.A * mul), border);
             g.DrawPath(BorderPen, Path);
         }

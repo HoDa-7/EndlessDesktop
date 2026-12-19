@@ -109,7 +109,7 @@ new MyWidget();
         _code.ScrollBars = ScrollBars.Both;
         _code.BackColor = Color.FromArgb(24, 24, 30);
         _code.ForeColor = Color.FromArgb(220, 224, 232);
-        _code.Font = new Font("Consolas", 10.5f);
+        _code.Font = new Font(Sx.FontFamilyMono, 10.5f);
         _code.BorderStyle = BorderStyle.None;
         _code.TextChanged += (s, e) => { if (!_loading) _dirty = true; };
         _code.KeyDown += (s, e) =>
@@ -122,7 +122,7 @@ new MyWidget();
         _errors.BackColor = Sx.CardDark;
         _errors.ForeColor = Color.FromArgb(255, 150, 150);
         _errors.BorderStyle = BorderStyle.None;
-        _errors.Font = new Font("Consolas", 9.5f);
+        _errors.Font = new Font(Sx.FontFamilyMono, 9.5f);
         _errors.IntegralHeight = false;
 
         _status.Dock = DockStyle.Bottom;

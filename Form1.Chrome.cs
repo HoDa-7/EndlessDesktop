@@ -123,26 +123,41 @@ public partial class Form1
 
             bool sel = _multi.Contains(e);
             bool hov = ReferenceEquals(_hover, e) && !_drawMode;
-            float hoverT = _anim.Step(e, hov, _frameDt, 16f);
+            float hoverT = _anim.Step(e, hov, _frameDt, AnimSpeed(16f));
 
-            float appear = Ease.OutCubic((now - e.BornTick) / 280f);
+            float appear = Ease.OutCubic((now - e.BornTick) / AppearMs);
             if (appear < 1f) _anim.Keep();
 
+            // DOM-мост: окно и его рамка получают стабильные классы, состояние и data-state.
+            string dataState = e.IsMinimized ? "minimized" : e.IsForeground ? "foreground" : "shown";
+            string frameClasses = Css.CssDom.Window + " " + Css.CssDom.WindowFrame + (sel ? " " + Css.CssDom.Selected : "");
+            var frameState = (hov ? Css.CssState.Hover : Css.CssState.None) | (sel ? Css.CssState.Selected : Css.CssState.None);
+
             float thumbScale = e.RealW > 0 ? c.Frame.Width / (float)e.RealW : 1f;
-            int radius = win11 ? Math.Max(2, (int)Math.Round(8f * thumbScale)) : Math.Max(2, (int)Math.Round(4f * s));
+            int defaultRadius = win11 ? Math.Max(2, (int)Math.Round(8f * thumbScale)) : Math.Max(2, (int)Math.Round(4f * s));
+            int radius = Css.CssSkin.Int(frameClasses, "border-radius", defaultRadius, frameState, "div", dataState);
 
             // Тень растёт и сжимается вместе с зумом и «усиливается» при наведении.
-            int spread = Math.Max(5, (int)Math.Round((14 + 6 * hoverT) * s));
-            DrawShadow(g, c.Frame, radius, spread, (int)((120 + 40 * hoverT) * appear));
+            int spread = Css.CssSkin.Int(frameClasses, "box-shadow-spread", Math.Max(5, (int)Math.Round((14 + 6 * hoverT) * s)),
+                frameState, "div", dataState);
+            int shadowAlpha = Css.CssSkin.Int(frameClasses, "box-shadow-alpha", (int)((120 + 40 * hoverT) * appear),
+                frameState, "div", dataState);
+            DrawShadow(g, c.Frame, radius, spread, shadowAlpha);
 
             // Рамка снаружи превью (превью DWM рисуется поверх, поэтому рамка немного шире).
-            float pw = (sel ? 2.4f : 1.2f) * Math.Clamp(s, 0.7f, 1.6f);
+            float pw = (float)Css.CssSkin.Number(frameClasses, "border-width",
+                (sel ? 2.4f : 1.2f) * Math.Clamp(s, 0.7f, 1.6f), frameState, "div", dataState);
             var rf = RectangleF.Inflate(c.Frame, pw / 2f, pw / 2f);
             using (var path = ModKit.Round(rf, radius + pw / 2f))
             {
                 if (sel)
-                    using (var glow = new Pen(Color.FromArgb(70, Sx.Accent), pw * 3f)) g.DrawPath(glow, path);
-                using var pen = new Pen(sel ? Sx.Accent : Color.FromArgb((int)((50 + 80 * hoverT) * appear), 255, 255, 255), pw);
+                    using (var glow = new Pen(Css.CssSkin.Color(frameClasses, "outline-color", Color.FromArgb(70, Sx.Accent),
+                        frameState, "div", dataState), pw * 3f)) g.DrawPath(glow, path);
+                Color borderColor = sel
+                    ? Css.CssSkin.Color(frameClasses, "border-color", Sx.Accent, frameState, "div", dataState)
+                    : Css.CssSkin.Color(frameClasses, "border-color",
+                        Color.FromArgb((int)((50 + 80 * hoverT) * appear), 255, 255, 255), frameState, "div", dataState);
+                using var pen = new Pen(borderColor, pw);
                 g.DrawPath(pen, path);
             }
 
@@ -165,10 +180,14 @@ public partial class Form1
         if (pa <= 0.01f) return;
 
         var plate = c.Plate;
-        int pr = Math.Max(4, plate.Height / 2 - 1);   // «таблетка»: полностью скруглённые края
-        _shadows.DrawPanel(g, plate, pr, Color.FromArgb((int)(222 * pa), 22, 22, 28), Color.FromArgb((int)(48 * pa), 255, 255, 255));
+        string plateClasses = Css.CssDom.Window + " " + Css.CssDom.WindowTitlebar;
+        var plateState = hoverT > 0.01f ? Css.CssState.Hover : Css.CssState.None;
+        int pr = Css.CssSkin.Int(plateClasses, "border-radius", Math.Max(4, plate.Height / 2 - 1), plateState);
+        Color plateFill = Css.CssSkin.Color(plateClasses, "background", Color.FromArgb((int)(222 * pa), 22, 22, 28), plateState);
+        Color plateBorder = Css.CssSkin.Color(plateClasses, "border-color", Color.FromArgb((int)(48 * pa), 255, 255, 255), plateState);
+        _shadows.DrawPanel(g, plate, pr, plateFill, plateBorder);
 
-        int pad = Math.Max(3, (int)Math.Round(6 * s));
+        int pad = Css.CssSkin.Int(plateClasses, "padding", Math.Max(3, (int)Math.Round(6 * s)), plateState);
         // Место под кнопки резервируется всегда, когда плашка видна: иначе подпись
         // налезала на кнопки при невысоком hoverT.
         float btnAreaW = plate.Right - c.Pin.Left + pad;
@@ -177,10 +196,14 @@ public partial class Form1
 
         if ((_settings.ShowWindowTitleText || hoverT > 0.01f || selected) && plate.Width > 60)
         {
-            using var fg = new SolidBrush(Color.FromArgb((int)(235 * pa), 236, 236, 242));
+            string titleClasses = Css.CssDom.WindowTitle;
+            Color titleColor = Css.CssSkin.Color(titleClasses, "color", Color.FromArgb((int)(235 * pa), 236, 236, 242), plateState);
+            float titleSize = (float)Css.CssSkin.Number(titleClasses, "font-size",
+                Math.Max(7f, _settings.TitleFontSize * s), plateState);
+            using var fg = new SolidBrush(titleColor);
             var textRect = new RectangleF(plate.X + pr * 0.6f + pad, plate.Y,
                                           Math.Max(10f, plate.Width - btnAreaW - pr * 0.6f - pad * 2f), plate.Height);
-            g.DrawString(e.Title, UiFont(Math.Max(7f, _settings.TitleFontSize * s)), fg, textRect, FmtLeft);
+            g.DrawString(e.Title, UiFont(titleSize), fg, textRect, FmtLeft);
         }
 
         if (!ChromeActive) return;
@@ -201,25 +224,42 @@ public partial class Form1
     private void PlateButton(Graphics g, WindowManager.Entry e, EntryPart part, Rectangle r, UiIcon icon, float alpha, bool danger, bool active)
     {
         bool over = ReferenceEquals(_hover, e) && _hoverPart == part;
-        float t = _anim.Step((e, (int)part), over, _frameDt, 22f);
+        float t = _anim.Step((e, (int)part), over, _frameDt, AnimSpeed(22f));
 
         // Кнопка слегка «вырастает» под курсором.
         float grow = 1f + 0.10f * t;
         var rr = RectangleF.Inflate(r, r.Width * (grow - 1f) / 2f, r.Height * (grow - 1f) / 2f);
 
-        Color baseColor = danger ? Color.FromArgb(214, 70, 70) : (active ? Sx.Accent : Color.FromArgb(255, 255, 255));
-        int fillA = (int)((danger ? 30 + 160 * t : (active ? 60 + 90 * t : 14 + 70 * t)) * alpha);
-        using (var br = new SolidBrush(Color.FromArgb(Math.Clamp(fillA, 0, 255), baseColor)))
-            ModKit.FillRound(g, br, rr, rr.Width * 0.32f);
+        // Классы кнопки плашки: .window-button + конкретная роль, состояние — :hover/:checked.
+        string classes = Css.CssDom.WindowButton + " " + (part switch
+        {
+            EntryPart.Close => Css.CssDom.WindowButtonClose,
+            EntryPart.Open => Css.CssDom.WindowButtonOpen,
+            EntryPart.Pin => Css.CssDom.WindowButtonPin,
+            _ => Css.CssDom.WindowButton
+        });
+        var state = (over ? Css.CssState.Hover : Css.CssState.None) | (active ? Css.CssState.Checked : Css.CssState.None);
 
-        var iconColor = Color.FromArgb(Math.Clamp((int)(235 * alpha), 0, 255), active && !danger ? Color.White : Color.White);
+        Color baseColor = danger ? Color.FromArgb(214, 70, 70) : (active ? Sx.Accent : Color.FromArgb(255, 255, 255));
+        // Тема может задать фон кнопки целиком — тогда её альфа важнее «проявления» плашки.
+        baseColor = Css.CssSkin.Color(classes, "background", Color.FromArgb(baseColor.A, baseColor), state);
+        bool themedFill = Css.CssSkin.Has(classes, "background", state);
+        int fillA = themedFill ? 255 : (int)((danger ? 30 + 160 * t : (active ? 60 + 90 * t : 14 + 70 * t)) * alpha);
+        float radius = Css.CssSkin.Active ? Css.CssSkin.Int(classes, "border-radius", (int)Math.Round(rr.Width * 0.32f), state) : rr.Width * 0.32f;
+        using (var br = new SolidBrush(Color.FromArgb(Math.Clamp(fillA, 0, 255), baseColor)))
+            ModKit.FillRound(g, br, rr, radius);
+
+        var iconColor = Css.CssSkin.Color(classes, "color", Color.FromArgb(Math.Clamp((int)(235 * alpha), 0, 255), Color.White), state);
         UiIcons.Draw(g, icon, rr, iconColor);
     }
 
     private void DrawGripMark(Graphics g, Rectangle grip, float alpha, float s)
     {
         if (alpha <= 0.01f) return;
-        using var pen = new Pen(Color.FromArgb((int)(190 * alpha), Sx.Accent), Math.Max(1.5f, 1.8f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        string classes = Css.CssDom.WindowGrip;
+        Color gripColor = Css.CssSkin.Color(classes, "color", Color.FromArgb((int)(190 * alpha), Sx.Accent));
+        float gripWidth = (float)Css.CssSkin.Number(classes, "border-width", Math.Max(1.5f, 1.8f * s));
+        using var pen = new Pen(gripColor, gripWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         int m = Math.Max(3, grip.Width / 6);
         for (int i = 0; i < 3; i++)
         {
@@ -228,6 +268,12 @@ public partial class Form1
             g.DrawLine(pen, grip.Right - 2, grip.Bottom - o, grip.Right - o, grip.Bottom - 2);
         }
     }
+
+    /// Длительность появления окна из токена --transition-duration (мс).
+    private static float AppearMs => Math.Clamp(Sx.TransitionDurationMs, 40, 2000);
+
+    /// Скорость сглаживания наведения: --animation-speed относительно значения по умолчанию.
+    private static float AnimSpeed(float fallback) => Math.Clamp(Sx.AnimationSpeed, 1, 20) * (fallback / 6f);
 
     private bool IsAnimKeyAlive(object key)
     {

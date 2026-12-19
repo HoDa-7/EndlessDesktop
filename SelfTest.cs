@@ -719,6 +719,140 @@ internal static class SelfTest
         return failed == 0 ? 0 : 1;
     }
 
+    /// Этап 7: интеграция движка с интерфейсом. Проверяет не движок в изоляции, а то, что
+    /// свойства темы реально доходят до отрисовки: мост CssSkin, классы CssDom, состояния,
+    /// @media (включая переменные) и типографику.
+    public static int RunIntegration()
+    {
+        EnsureUtf8Console();
+        int failed = 0;
+        void Check(string name, bool ok, string? detail = null)
+        {
+            if (!ok) failed++;
+            Console.WriteLine((ok ? "OK    " : "FAIL  ") + name + (ok || detail == null ? "" : "  ->  " + detail));
+        }
+
+        // Встроенная тема: меняет цвета, радиусы и типографику — как это сделал бы пользователь.
+        const string css = """
+            :root {
+              --accent: #ff00aa;
+              --font-family: Georgia;
+              --font-size-base: 12px;
+              --title-height: 40px;
+              --transition-duration: 300ms;
+            }
+            .window-frame { border-radius: 22px; border-color: #00ff00; }
+            .window-frame:hover { border-color: #ff0000; }
+            .window-titlebar { background: #102030; border-radius: 9px; }
+            .window-button-close { background: #aa0000; color: #ffffff; border-radius: 6px; }
+            .dialog { border-radius: 18px; }
+            .button-primary { background: #123456; }
+            .text-input { background: #101010; }
+            """;
+
+        var values = CssTheme.Parse(css, "integration.css");
+        Check("integration: theme parses without errors", !values.HasErrors,
+            EndlessDesktop.Css.CssValidator.Format(values.Diagnostics.Where(d => d.Severity == EndlessDesktop.Css.CssSeverity.Error)));
+        // Parse() только разбирает тему; интерфейс получает её через ApplyTheme (как в Form1.ApplyCssTheme).
+        Sx.ApplyTheme(values);
+        Check("integration: engine is active after load", EndlessDesktop.Css.CssSkin.Active,
+            "active=" + EndlessDesktop.Css.CssSkin.Active);
+
+        // Главное: свойства селекторов доезжают до отрисовки (раньше — ноль влияния на пиксели).
+        string frame = EndlessDesktop.Css.CssDom.Window + " " + EndlessDesktop.Css.CssDom.WindowFrame;
+        int radius = EndlessDesktop.Css.CssSkin.Int(frame, "border-radius", -1);
+        Check("integration: .window-frame border-radius reaches drawing", radius == 22, "radius=" + radius);
+
+        var plainBorder = EndlessDesktop.Css.CssSkin.Color(frame, "border-color", Color.Empty);
+        Check("integration: .window-frame border-color reaches drawing",
+            plainBorder.ToArgb() == Color.FromArgb(255, 0, 255, 0).ToArgb(), plainBorder.ToString());
+
+        var hoverBorder = EndlessDesktop.Css.CssSkin.Color(frame, "border-color", Color.Empty, EndlessDesktop.Css.CssState.Hover);
+        Check("integration: :hover changes the border color",
+            hoverBorder.ToArgb() == Color.FromArgb(255, 255, 0, 0).ToArgb(), hoverBorder.ToString());
+
+        // Состояния через binder: контрол получает классы и перекрашивается по теме.
+        using (var button = new RoundButton { Variant = RoundButton.Style.Primary, Text = "OK" })
+        {
+            string classes = EndlessDesktop.Css.CssStateBinder.ClassesOf(button);
+            Check("integration: RoundButton gets button classes", classes.Contains("button-primary"), classes);
+            var themed = EndlessDesktop.Css.CssSkin.Color(classes, "background", Color.Empty);
+            Check("integration: .button-primary background applies", themed.ToArgb() == Color.FromArgb(255, 0x12, 0x34, 0x56).ToArgb(),
+                themed.ToString());
+        }
+
+        using (var input = new TextField())
+        {
+            string classes = EndlessDesktop.Css.CssStateBinder.ClassesOf(input);
+            Check("integration: TextField gets .text-input", classes.Contains("text-input"), classes);
+            var bg = EndlessDesktop.Css.CssSkin.Color(classes, "background", Color.Empty, tag: "input");
+            Check("integration: .text-input background applies", bg.ToArgb() == Color.FromArgb(255, 0x10, 0x10, 0x10).ToArgb(),
+                bg.ToString());
+        }
+
+        // Типографика: шрифты пересобираются из токенов, а не строкой «Segoe UI» в конструкторе.
+        Check("integration: --font-family applied to Sx tables",
+            Sx.FontBody.FontFamily.Name.Equals(values.FontFamily, StringComparison.OrdinalIgnoreCase),
+            Sx.FontBody.FontFamily.Name + " vs " + values.FontFamily);
+        Check("integration: --font-size-base applied to the body font",
+            Math.Abs(Sx.FontBody.Size - values.FontSizeBase) < 0.05f, "size=" + Sx.FontBody.Size);
+        Check("integration: --title-height applied to Sx", Sx.TitleHeight == values.TitleHeight, "h=" + Sx.TitleHeight);
+        Check("integration: --transition-duration applied to Sx",
+            Sx.TransitionDurationMs == values.TransitionDurationMs, "ms=" + Sx.TransitionDurationMs);
+
+        // @media: условные переменные не должны применяться безусловно (это ломало пример темы).
+        var mediaTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "media-vars.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText("""
+            :root { --bg: #101010; }
+            @media (prefers-color-scheme: light) { :root { --bg: #f0f0f0; } }
+            @media (max-width: 900px) { :root { --spacing: 4px; } }
+            """, "media-vars.css", mediaTheme);
+
+        var dark = mediaTheme.EffectiveVariables(new EndlessDesktop.Css.CssMediaContext { PrefersDark = true, Width = 1920 });
+        var light = mediaTheme.EffectiveVariables(new EndlessDesktop.Css.CssMediaContext { PrefersDark = false, Width = 1920 });
+        var narrow = mediaTheme.EffectiveVariables(new EndlessDesktop.Css.CssMediaContext { PrefersDark = true, Width = 800 });
+
+        Check("integration: @media(prefers-color-scheme) is not applied unconditionally", dark["bg"] == "#101010", dark["bg"]);
+        Check("integration: @media(prefers-color-scheme: light) applies for light", light["bg"] == "#f0f0f0", light["bg"]);
+        Check("integration: @media(max-width) applies only when narrow",
+            !dark.ContainsKey("spacing") && narrow["spacing"] == "4px",
+            "wide=" + (dark.TryGetValue("spacing", out var w) ? w : "none") + " narrow=" + (narrow.TryGetValue("spacing", out var n) ? n : "none"));
+
+        // Версия для отрисовки: условные правила уже развёрнуты, поэтому не фильтруются второй раз.
+        var withMedia = mediaTheme.WithMedia(new EndlessDesktop.Css.CssMediaContext { PrefersDark = true, Width = 1920 });
+        Check("integration: engine keeps conditional rules for its own context",
+            withMedia.Variables.TryGetValue("bg", out var engineBg) && engineBg == "#101010", "bg=" + engineBg);
+
+        // Линтер видит токены, объявленные внутри @media (иначе они были бы «неизвестными» или пропадали).
+        var lint = EndlessDesktop.Css.CssValidator.Validate(mediaTheme);
+        Check("integration: linted tokens include @media declarations",
+            !lint.Any(d => d.Message.Contains("--bg", StringComparison.Ordinal) && d.Message.Contains("Неизвестный", StringComparison.Ordinal)),
+            EndlessDesktop.Css.CssValidator.Format(lint));
+
+        // Плашка окна и кнопка закрытия: классы из CssDom, а не литералы в коде.
+        var plateBg = EndlessDesktop.Css.CssSkin.Color(EndlessDesktop.Css.CssDom.Window + " " + EndlessDesktop.Css.CssDom.WindowTitlebar,
+            "background", Color.Empty);
+        Check("integration: .window-titlebar background applies", plateBg.ToArgb() == Color.FromArgb(255, 0x10, 0x20, 0x30).ToArgb(),
+            plateBg.ToString());
+        var closeBg = EndlessDesktop.Css.CssSkin.Color(EndlessDesktop.Css.CssDom.WindowButton + " " + EndlessDesktop.Css.CssDom.WindowButtonClose,
+            "background", Color.Empty);
+        Check("integration: .window-button-close background applies", closeBg.ToArgb() == Color.FromArgb(255, 0xaa, 0, 0).ToArgb(),
+            closeBg.ToString());
+
+        // Сводка применённых свойств — то, что пишется в журнал при диагностике.
+        string described = EndlessDesktop.Css.CssSkin.Describe(frame);
+        Check("integration: applied properties are describable", described.Contains("border-radius=22px"), described);
+
+        // Сброс темы возвращает значения по умолчанию (движок выключается).
+        Sx.ApplyTheme(CssTheme.Parse("", "reset.css"));
+        Check("integration: empty theme deactivates the engine", !EndlessDesktop.Css.CssSkin.Active);
+        Check("integration: empty theme restores default fonts",
+            Sx.FontBody.Size > 8f && Sx.FontBody.Size < 11f, "size=" + Sx.FontBody.Size);
+
+        Console.WriteLine(failed == 0 ? "INTEGRATION PASSED" : "INTEGRATION FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
+
     /// Ищет корень репозитория (папку с EndlessDesktop.csproj) вверх от сборки.
     private static string? FindRepoRoot()
     {

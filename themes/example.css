@@ -69,8 +69,11 @@
   --icon-color-hover: #ffffff;
 
   /* ── типографика и ритм ── */
+  --font-family: "Segoe UI";
+  --font-family-mono: "Consolas";
   --font-size-base: 10px;
   --font-size-small: 9px;
+  --title-height: 40px;
   --line-height: 1.4;
   --letter-spacing: 0.1px;
   --font-weight-bold: 700;
@@ -82,11 +85,14 @@
   --plate-radius: 14px;
   --spacing: 16px;
   --transition-duration: 180ms;
+  --transition-easing: ease-out;
+  --animation-speed: 6;
 }
 
-/* Кнопки плашки окна. */
-.window-plate .open { background: var(--accent); color: var(--accent-text); }
-.window-plate .close { background: var(--danger); color: #ffffff; }
+/* Кнопки плашки окна: классы из CssDom.cs, состояние — :hover/:checked. */
+.window-button-close { background: var(--danger); color: #ffffff; border-radius: 7px; }
+.window-button-open { background: var(--accent); color: var(--accent-text); border-radius: 7px; }
+.window-button-pin:checked { background: var(--accent); color: var(--accent-text); }
 
 /* Кольцо фокуса только для клавиатуры (мышь его не показывает). */
 .text-input:focus-visible { outline-color: var(--focus-ring); }
@@ -98,6 +104,15 @@
 /* Заголовок окна: подсветка при наведении. */
 .window-titlebar:hover { background: color-mix(in srgb, var(--card), white 6%); }
 
+/* Рамка превью окна: радиус и цвет из селектора, а не из кода. */
+.window-frame { border-radius: 10px; border-color: color-mix(in srgb, var(--text), transparent 72%); }
+.window-frame:hover { border-color: var(--accent); }
+
+/* Холст: фон, сетка и панели. */
+.canvas { background: var(--bg); }
+.canvas-grid { color: color-mix(in srgb, var(--text), transparent 92%); border-width: 1px; }
+.canvas-axes { color: color-mix(in srgb, var(--text), transparent 84%); border-width: 1.5px; }
+
 /* Малое окно — компактные отступы (значение ширины окна в пикселях). */
 @media (max-width: 900px) {
   :root { --spacing: 10px; --plate-height: 28px; }
@@ -108,7 +123,7 @@
   .window-frame { transition: none; }
 }
 
-/* Светлая системная тема. */
+/* Светлая системная тема: применяется ТОЛЬКО на светлой теме Windows. */
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f4f6fa;

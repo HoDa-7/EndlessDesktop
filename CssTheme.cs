@@ -88,6 +88,17 @@ public static class CssTheme
         public int SpacingLoose = CssDefaults.SpacingLoose;
         public int TransitionDurationMs = CssDefaults.TransitionDurationMs;
 
+        // ── этап 7: семейство шрифта, роли типографики, скорость анимации ──
+        public string FontFamily = CssDefaults.FontFamily;
+        public string FontFamilyMono = CssDefaults.FontFamilyMono;
+        public float FontSizeTitle = CssDefaults.FontSizeTitle;
+        public float FontSizeSubheader = CssDefaults.FontSizeSubheader;
+        public int FontWeightNormal = CssDefaults.FontWeightNormal;
+        public int FontWeightSemibold = CssDefaults.FontWeightSemibold;
+        public int TitleHeight = CssDefaults.TitleHeight;
+        public string TransitionEasing = CssDefaults.TransitionEasing;
+        public int AnimationSpeed = CssDefaults.AnimationSpeed;
+
         public bool Loaded;
         public string Source = "";
         /// Диагностика (ошибки/предупреждения) с позицией файл:строка:колонка.
@@ -97,6 +108,8 @@ public static class CssTheme
         public List<CssRule> Rules = new();
         public List<CssKeyframes> Keyframes = new();
         public Dictionary<string, byte[]> Images = new(StringComparer.OrdinalIgnoreCase);
+        /// Разобранная тема целиком — из неё CssSkin строит движок каскада для отрисовки.
+        public CssCompiledTheme? Compiled;
 
         public bool HasErrors => Diagnostics.Any(d => d.Severity == CssSeverity.Error);
     }
@@ -112,9 +125,7 @@ public static class CssTheme
     public static Values Load(string? name)
     {
         var compiled = new CssThemeLoader().Load(name);
-        var values = Compile(compiled);
-        Current = values;
-        return values;
+        return ApplyCompiled(compiled);
     }
 
     /// Разбор CSS из строки (используется загрузкой без файла и SelfTest).
@@ -124,28 +135,79 @@ public static class CssTheme
         new CssThemeLoader().LoadText(css, file, theme);
         theme.Diagnostics.AddRange(CssValidator.Validate(theme));
         theme.Loaded = !theme.HasErrors;
-        return Compile(theme);
+        // Предпросмотр и тесты идут тем же путём, что и боевая загрузка: движок видит тему.
+        return ApplyCompiled(theme);
     }
+
+    private static Values ApplyCompiled(CssCompiledTheme compiled)
+    {
+        // Движок хранит тему целиком (с правилами и переменными внутри @media) и сам фильтрует
+        // их по контексту, поэтому при смене размера окна файл перечитывать не нужно.
+        CssSkin.SetTheme(compiled, CssSkin.Media);
+        var values = Compile(compiled, CssSkin.Media);
+        Current = values;
+        return values;
+    }
+
+    /// Пересобранная тема после смены размера окна (@media по окну): плоские токены Sx обновлены,
+    /// интерфейс получает уведомление через <see cref="MediaChanged"/>.
+    public static void RefreshMedia()
+    {
+        var compiled = Current.Compiled;
+        if (compiled is null) return;
+        var values = Compile(compiled, CssSkin.Media);
+        Current = values;
+        Sx.ApplyTheme(values);
+        MediaChanged?.Invoke();
+    }
+
+    /// Загружает тему, собранную не из файла (импорт из строки, тест, предпросмотр редактора).
+    public static Values ApplyCss(string css, string source = "<editor>")
+    {
+        var theme = new CssCompiledTheme { Source = source };
+        new CssThemeLoader().LoadText(css, source, theme);
+        theme.Diagnostics.AddRange(CssValidator.Validate(theme));
+        theme.Loaded = !theme.HasErrors;
+        return ApplyCompiled(theme);
+    }
+
+    /// Событие: контекст @media изменился (размер окна) и Sx уже пересобран.
+    public static event Action? MediaChanged;
 
     /// Превращает разобранную тему в плоские значения интерфейса.
     public static Values Compile(CssCompiledTheme theme)
     {
+        var media = CssSkin.BuildMediaContext();
+        return Compile(theme, media);
+    }
+
+    /// Превращает разобранную тему в плоские значения интерфейса с учётом контекста @media.
+    public static Values Compile(CssCompiledTheme theme, CssMediaContext media)
+    {
+        var variables = theme.EffectiveVariables(media);
         var v = new Values
         {
             Source = theme.Source,
             Diagnostics = theme.Diagnostics,
             Metadata = theme.Metadata,
-            RawVariables = new Dictionary<string, string>(theme.Variables, StringComparer.OrdinalIgnoreCase),
+            RawVariables = new Dictionary<string, string>(variables, StringComparer.OrdinalIgnoreCase),
             Rules = theme.Rules,
             Keyframes = theme.Keyframes,
             Images = theme.Images,
-            Loaded = theme.Loaded
+            Loaded = theme.Loaded,
+            Compiled = theme
         };
 
-        var resolver = new CssValueResolver(theme.Variables, v.Diagnostics, new CssPosition(theme.Source, 1, 1));
+        var resolver = new CssValueResolver(variables, v.Diagnostics, new CssPosition(theme.Source, 1, 1));
 
-        Color C(string name, Color fallback) => resolver.TryColor(Pick(theme, name) ?? "", out var c) ? c : fallback;
-        float N(string name, float fallback) => resolver.TryNumber(Pick(theme, name) ?? "", out var n) ? (float)n : fallback;
+        Color C(string name, Color fallback) => resolver.TryColor(Pick(theme, variables, media, name) ?? "", out var c) ? c : fallback;
+        float N(string name, float fallback) => resolver.TryNumber(Pick(theme, variables, media, name) ?? "", out var n) ? (float)n : fallback;
+        string S(string name, string fallback)
+        {
+            string? raw = Pick(theme, variables, media, name);
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            return raw.Trim().Trim('"', '\'').Trim();
+        }
 
         // Базовые цвета.
         v.Bg = C("bg", v.Bg);
@@ -219,22 +281,37 @@ public static class CssTheme
         v.SpacingLoose = (int)N("spacing-loose", v.SpacingLoose);
         v.TransitionDurationMs = (int)N("transition-duration", v.TransitionDurationMs);
 
+        // Типографика по ролям и семейство шрифта: тема может сменить шрифт всего интерфейса.
+        v.FontFamily = S("font-family", v.FontFamily);
+        v.FontFamilyMono = S("font-family-mono", v.FontFamilyMono);
+        v.FontSizeTitle = N("font-size-title", v.FontSizeTitle);
+        v.FontSizeSubheader = N("font-size-subheader", v.FontSizeSubheader);
+        v.FontWeightNormal = (int)N("font-weight-normal", v.FontWeightNormal);
+        v.FontWeightSemibold = (int)N("font-weight-semibold", v.FontWeightSemibold);
+        v.TitleHeight = (int)N("title-height", v.TitleHeight);
+        v.TransitionEasing = S("transition-easing", v.TransitionEasing);
+        v.AnimationSpeed = (int)N("animation-speed", v.AnimationSpeed);
+
         return v;
     }
 
-    /// Значение токена: правило (по селектору) важнее, чем переменная в :root.
-    private static string? Pick(CssCompiledTheme theme, string name)
+    /// Значение токена: правило (по селектору) важнее, чем переменная.
+    /// Правила внутри @media учитываются только при подходящем контексте: раньше тема с
+    /// `@media (prefers-color-scheme: light)` перекрашивала приложение в светлое всегда.
+    private static string? Pick(CssCompiledTheme theme, IReadOnlyDictionary<string, string> variables,
+                                CssMediaContext media, string name)
     {
         foreach (var selector in new[] { ".window-plate", ".dialog", ":root", "*" })
         {
             foreach (var rule in theme.Rules)
             {
                 if (!string.Equals(rule.Selectors.Text.Trim(), selector, StringComparison.OrdinalIgnoreCase)) continue;
+                if (rule.Media is { } query && !CssMediaEvaluator.Matches(query, media)) continue;
                 foreach (var decl in rule.Declarations)
                     if (string.Equals(decl.Property, name, StringComparison.OrdinalIgnoreCase)) return decl.Value;
             }
         }
-        return theme.Variables.TryGetValue(name, out var raw) ? raw : null;
+        return variables.TryGetValue(name, out var raw) ? raw : null;
     }
 
     /// Читает значения одного CSS-свойства для элемента (для селекторов и состояний этапа 4).

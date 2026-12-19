@@ -155,6 +155,20 @@ public sealed class CssValueResolver
             return false;
         }
 
+        // Время: --transition-duration: 300ms / 0.3s. Без этого токен «доезжал» как 300 (ok), а «0.3s» — нет.
+        if (value.EndsWith("ms", StringComparison.OrdinalIgnoreCase)
+            && double.TryParse(value[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out double ms))
+        {
+            number = ms;
+            return true;
+        }
+        if (value.EndsWith('s') && !value.EndsWith("ms", StringComparison.OrdinalIgnoreCase)
+            && double.TryParse(value[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds))
+        {
+            number = seconds * 1000.0;
+            return true;
+        }
+
         string stripped = value.TrimEnd('%').TrimEnd('p', 'x', 'e', 'm', 'r', 'v', 'h', 'w', 'd', 'P', 'X');
         return double.TryParse(stripped, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
     }

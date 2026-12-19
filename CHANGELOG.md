@@ -69,6 +69,47 @@
 
 Поиск (Ctrl+F), значки «установлен / есть обновление / ошибка», кнопки «Обновить» и «Удалить», офлайн-режим из кэша каталога, относительные URL, `version`/`sha256`/`tags`, понятные ошибки, увеличенное окно, управление с клавиатуры (Enter, Esc, F5, ↓ из поиска). Переключатель «Проверять обновления при запуске» в Настройки → Моды.
 
+## Этап 7 — CSS-тема реально влияет на интерфейс
+
+Аудит `docs/customization-gaps.md` показал главное: движок темы был написан, но к интерфейсу подключён
+только как плоский словарь цветов — селекторы, состояния, `@media` и большинство токенов не влияли
+ни на один пиксель. Закрыто:
+
+* **Мост DOM → движок.** Новый `Css/CssSkin.cs` собирает `CssElement` (тег + классы из `CssDom` +
+  состояние + `data-state`) и считает каскад с кэшем по (класс, состояние). Подключены окна и их
+  обвязка (`.window-frame`, `.window-titlebar`, `.window-title`, `.window-button-*`, `.window-grip`),
+  холст (`.canvas`, `.canvas-grid`, `.canvas-axes`, `.snap-guide`), панели (`.hud`, `.minimap`,
+  `.zone`, `.widget`, `.file-label`, `.empty-hint`), диалоги и контролы (`.button*`, `.text-input`,
+  `.list-item`, `.menu*`, `.dialog`), виджеты (`ModKit`/`WidgetsRenderer`).
+* **Состояния применяются по-настоящему.** `CssStateBinder.Track(форма)` подключается в
+  `DialogHelpers.EnableFadeIn`, поэтому стиль получает каждый контрол диалога (и добавленные позже);
+  `ApplyToControl`/`Apply` перекрашивают стандартные контролы и перерисовывают кастомные.
+  Добавлены `:selected` и `:open`.
+* **`@media` больше не ломает цвета.** Переменные из правил внутри `@media` собирались в общий словарь
+  безусловно, из-за чего тема с `@media (prefers-color-scheme: light)` всегда становилась светлой.
+  Теперь они хранятся в `CssCompiledTheme.ConditionalVariables` и применяются через
+  `EffectiveVariables(контекст)`/`WithMedia`; `CssTheme.Pick` тоже проверяет условие; линтер видит
+  условные токены.
+* **Типографика.** Добавлены `--font-family`, `--font-family-mono`, `--font-size-title`,
+  `--font-size-subheader`, `--font-weight-*`, `--title-height`. Шрифты `Sx` пересобираются при смене
+  темы (`RebuildFonts`) вместо `static readonly`; `--font-family` больше не зашит в `UiFont`,
+  `ModEditorForm`, `WidgetsRenderer`, `ModKit`.
+* **Геометрия и анимация.** Литералы 5/6/7/10/12 в `UiKit`, `TextField`, `ModernColorDialog`,
+  `DialogHelpers`, `CommandPaletteForm` заменены на `CssSkin`/`Sx`-значения; `--transition-duration`
+  управляет появлением окон и диалогов, `--animation-speed` — сглаживанием наведения.
+* **Токены холста, которые были «мёртвыми»:** `--canvas-bg`, `--grid-color`, `--grid-width`,
+  `--axis-color`, `--axis-width`, `--grid-dot`, `--snap-guide`, `--marquee-*`, `--hud-bg/--hud-text`,
+  `--minimap-bg/--minimap-widget`, `--zone-title-bg`, `--file-label`, `--empty-hint*`,
+  `--wallpaper-image` (обои из `data:`-URI темы).
+* **Разбор времени.** `--transition-duration: 180ms` / `0.3s` теперь разбирается как миллисекунды
+  (раньше `300ms` читалось как число только благодаря обрезке единиц, а `0.3s` — нет).
+* **Интеграционный тест.** `EndlessDesktop.exe --selftest-integration` проверяет, что тема,
+  меняющая `.window-frame`/`.button-primary`/`--font-family`, действительно меняет значения,
+  которыми рисуется кадр, и что `@media`-переменные не применяются безусловно.
+
+Сборка: `dotnet build` — 0 предупреждений, 0 ошибок. Все 8 наборов self-тестов проходят
+(`--selftest-css`, `-theme`, `-selectors`, `-tokens`, `-docs`, `-invariants`, `-integration`, `-dialogs`).
+
 ## Что я не успел разобрать глубоко
 
 `Sx` (UI-кит), `ModernColorDialog`, `CustomScrollPanel`, `NativeMethods`, рендереры теней, `WidgetEditForm`, `ZoneEditForm`, остальные вкладки `SettingsForm` и сами словари `Lang` я только просмотрел или не открывал — правок там нет. Моды по-прежнему **не в песочнице**: это ограничение архитектуры (Roslyn-скрипты внутри процесса).

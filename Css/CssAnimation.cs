@@ -183,13 +183,19 @@ public static class CssAnimationParser
         return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? (int)Math.Round(n) : 0;
     }
 
-    private static bool IsTime(string token)
+    private static bool IsTime(string token) => IsTimeToken(token);
+
+    /// Внешняя проверка: является ли токен временем (ms/s).
+    public static bool IsTimeToken(string token)
     {
         string t = token.ToLowerInvariant();
-        return t.EndsWith("ms") || (t.EndsWith('s') && t.Length > 1 && char.IsDigit(t[^2]));
+        return t.EndsWith("ms") || (t.EndsWith('s') && t.Length > 1 && (char.IsDigit(t[^2]) || t[^2] == '.'));
     }
 
-    private static bool IsEasingToken(string token)
+    private static bool IsEasingToken(string token) => IsEasingTokenPublic(token);
+
+    /// Внешняя проверка: является ли токен функцией плавности.
+    public static bool IsEasingTokenPublic(string token)
     {
         string t = token.ToLowerInvariant();
         return t is "linear" or "ease" or "ease-in" or "ease-out" or "ease-in-out"

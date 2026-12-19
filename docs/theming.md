@@ -169,9 +169,20 @@ C:\Users\...\themes\my.css:1:1: warning: Низкий контраст text ↔ 
 | `--tab-bg` / `--tab-active-bg` | вкладки |
 | `--icon-color` / `--icon-color-hover` | иконки |
 | `--font-size-base` / `--font-size-small` | размеры шрифта |
-| `--line-height` / `--letter-spacing` / `--font-weight-bold` | типографика |
+| `--font-family` / `--font-family-mono` | семейство шрифта интерфейса и моноширинного (код) |
+| `--font-size-title` / `--font-size-subheader` | размеры заголовков диалога и подзаголовка |
+| `--font-weight-normal` / `--font-weight-semibold` / `--font-weight-bold` | насыщенность шрифта |
+| `--title-height` | высота плашки заголовка диалога |
+| `--line-height` / `--letter-spacing` | межстрочный и межбуквенный интервал |
 | `--spacing-dense` / `--spacing-loose` | плотный/свободный ритм |
-| `--transition-duration` | длительность переходов |
+| `--transition-duration` / `--transition-easing` | длительность и кривая переходов |
+| `--animation-speed` | скорость сглаживания наведения (1–20) |
+| `--canvas-bg` / `--grid-color` / `--grid-width` / `--axis-color` / `--axis-width` | холст: фон, сетка, оси |
+| `--grid-dot` / `--snap-guide` / `--marquee-fill` / `--marquee-radius` | сетка точками, линии прилипания, рамка выделения |
+| `--hud-bg` / `--hud-text` | индикатор масштаба |
+| `--minimap-bg` / `--minimap-widget` | миникарта |
+| `--zone-title-bg` / `--file-label` / `--empty-hint` / `--empty-hint-title` | зоны, подписи файлов, подсказка пустого холста |
+| `--wallpaper-image` / `--wallpaper-opacity` / `--wallpaper-blur` | обои из темы (`url("data:…")`) |
 
 Устаревшие (работают, но предупреждают): `--panel`→`--sidebar`, `--foreground`→`--text`,
 `--muted`→`--text-muted`, `--primary`→`--accent`, `--error-color`→`--error`,
@@ -238,15 +249,35 @@ C:\Users\...\themes\my.css:1:1: warning: Низкий контраст text ↔ 
 
 ## 8. Состояния и `focus-visible`
 
-Состояния приходят из событий контролов (`Css/CssStateBinder.cs`) и вызывают перерисовку:
+Состояния приходят из событий контролов (`Css/CssStateBinder.cs`) и применяются по-настоящему:
+диалоги вызывают `CssStateBinder.Track(форма)` в конце конструктора, поэтому стиль получает **каждый**
+контрол, включая добавленные позже.
 
 - `:hover` — `MouseEnter`/`MouseLeave`;
 - `:active` — `MouseDown`/`MouseUp` (левая кнопка);
 - `:disabled` — `EnabledChanged`;
-- `:checked` — `CheckedChanged` у `CheckBox`/`RadioButton`;
+- `:checked` — `CheckedChanged` у `CheckBox`/`RadioButton`, а также закреплённое окно и включённый `ToggleSwitch`;
+- `:selected` — выбранное окно и строка списка;
 - `:focus` — `Enter`/`Leave`;
 - `:focus-visible` — **только** если фокус пришёл с клавиатуры (`KeyDown` до `Enter`).
   Клик мышью даёт `:focus`, но не `:focus-visible` — как в браузерах.
+
+### Как это устроено
+
+`Css/CssSkin.cs` — мост между темой и отрисовкой. Каждый элемент рисуется с классами из `CssDom`
+и состоянием; значения берутся так:
+
+```csharp
+int radius = Css.CssSkin.Int("window window-frame", "border-radius", /*fallback*/ 8,
+                             CssState.Hover, tag: "div", dataState: "shown");
+Color bg = Css.CssSkin.Color("window window-titlebar", "background", Sx.CardDark, state);
+```
+
+Результат кэшируется по (тег, классы, состояние, `data-state`), поэтому каскад не считается заново
+каждый кадр. Если тема не задаёт свойство — используется значение из `Sx` (плоские токены), так что
+старые темы продолжают работать.
+
+Проверка «тема реально влияет на пиксели» — `EndlessDesktop.exe --selftest-integration`.
 
 ---
 
@@ -287,7 +318,28 @@ C:\Users\...\themes\my.css:1:1: warning: Низкий контраст text ↔ 
 | `transition` для стандартного `TextBox` | нет; используйте `ModernTextBox` |
 | `@keyframes` на плашке окна | да; на стандартном `CheckBox` — нет |
 | `backdrop-filter` | частично: размытие фона панелей, не стекло поверх окон |
-| `@media (min-width)` | размер **окна приложения**, не экрана монитора |
+| `@media (min-width)` | рабочая область монитора (ширина экрана), а не окна |
+| переменные внутри `@media` | да: применяются только при подходящем контексте |
+
+### Что уже работает (после этапа 7)
+
+| Возможность | Где |
+|---|---|
+| селекторы классов/id/атрибутов/псевдоклассов у окон, плашки, кнопок, grip | `Form1.Chrome.cs` через `CssSkin` |
+| состояния `:hover`/`:focus`/`:focus-visible`/`:checked`/`:selected` | `CssStateBinder` + `CssSkin` |
+| `.canvas`, `.canvas-grid`, `.canvas-axes`, `.hud`, `.minimap`, `.zone`, `.widget` | `Form1.Render.cs` |
+| `.dialog` (радиус окна), `.card`-контролы, `.button*`, `.text-input` | `DialogHelpers.cs`, `UiKit.cs`, `TextField.cs` |
+| `--font-family` и роли типографики (`--font-size-base`, `--title-height`) | `Sx.RebuildFonts()` |
+| `--transition-duration` (появление окон/диалогов), `--animation-speed` | `Form1.Chrome.cs`, `DialogHelpers.cs` |
+| обои из темы (`--wallpaper-image: url("data:…")`) | `Form1.Render.cs` |
+
+### Чего всё ещё нет
+
+- редактора темы в Настройках (тема правится в `.css` руками, live-reload работает);
+- `@keyframes`/`transform`/`filter` в рантайме (парсер и кривые есть, применение — только в кастомной
+  отрисовке и пока не подключено к плашке окна);
+- стилизации содержимого превью окон — его рисует DWM;
+- токенов текстов интерфейса (`--text-*`).
 
 ---
 
@@ -305,7 +357,10 @@ C:\Users\...\themes\my.css:1:1: warning: Низкий контраст text ↔ 
   --radius: 8px;
 }
 
-.window-plate .close { background: var(--danger); color: #fff; }
+.window-button-close { background: var(--danger); color: #fff; }
+.window-frame { border-radius: 12px; }
+.window-frame:hover { border-color: var(--accent); }
+.window-titlebar:hover { background: color-mix(in srgb, var(--card), white 6%); }
 .text-input:focus-visible { outline-color: var(--focus-ring); }
 ```
 

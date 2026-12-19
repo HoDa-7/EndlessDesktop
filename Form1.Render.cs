@@ -39,22 +39,53 @@ public partial class Form1
         _shadows?.Dispose();
         _shadows = ShadowRendererFactory.Create(_settings.UseGpuRenderer);
 
-        _gridPen = new Pen(_settings.GridColor, 1f);
-        _axisPen = new Pen(_settings.AxisColor, 1.5f);
-        _focusPen = new Pen(Sx.Accent, 2f);
-        _glowPen = new Pen(Color.FromArgb(90, Sx.Accent), 6f);
-        _zonePen = new Pen(Color.FromArgb(120, Sx.Accent), 1.5f);
-        _guidePen = new Pen(Color.FromArgb(190, 255, 120, 200), 1f) { DashStyle = DashStyle.Dash };
-        _dotBrush = new SolidBrush(_settings.GridColor);
-        _selectionBrush = new SolidBrush(Color.FromArgb(55, Sx.Accent));
-        _minimapWinBrush = new SolidBrush(Color.FromArgb(185, Sx.Accent));
+        // Сетка, оси, наведение и панели холста берут цвета/толщины из CSS-темы,
+        // а не из JSON-настроек: иначе тема не могла менять фон и сетку.
+        string canvas = Css.CssDom.Canvas;
+        Color gridColor = Css.CssSkin.Color(Css.CssDom.CanvasGrid, "color",
+            ThemeColor("grid-color", _settings.GridColor), tag: "canvas");
+        Color axisColor = Css.CssSkin.Color(Css.CssDom.CanvasAxes, "color",
+            ThemeColor("axis-color", _settings.AxisColor), tag: "canvas");
+        float gridWidth = (float)Css.CssSkin.Number(Css.CssDom.CanvasGrid, "border-width", ThemeNumber("grid-width", 1.0), tag: "canvas");
+        float axisWidth = (float)Css.CssSkin.Number(Css.CssDom.CanvasAxes, "border-width", ThemeNumber("axis-width", 1.5), tag: "canvas");
+
+        _gridPen = new Pen(gridColor, gridWidth);
+        _axisPen = new Pen(axisColor, axisWidth);
+        _focusPen = new Pen(Css.CssSkin.Color(Css.CssDom.Window, "outline-color", Sx.Accent, tag: "div"), 2f);
+        _glowPen = new Pen(Css.CssSkin.Color(Css.CssDom.Window, "outline-color", Color.FromArgb(90, Sx.Accent), tag: "div"), 6f);
+        _zonePen = new Pen(Css.CssSkin.Color(Css.CssDom.Zone, "border-color", Color.FromArgb(120, Sx.Accent), tag: "section"), 1.5f);
+        _guidePen = new Pen(Css.CssSkin.Color(Css.CssDom.SnapGuide, "color", Color.FromArgb(190, 255, 120, 200)), 1f) { DashStyle = DashStyle.Dash };
+        _dotBrush = new SolidBrush(gridColor);
+        Color marqueeFill = Css.CssSkin.Color(Css.CssDom.Canvas, "selection-background", Color.FromArgb(55, Sx.Accent));
+        _selectionBrush = new SolidBrush(marqueeFill);
+        _minimapWinBrush = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Minimap, "color", Color.FromArgb(185, Sx.Accent)));
         // Панели холста берут цвета из токенов темы, а не из зашитых значений.
-        _hudBg = new SolidBrush(Color.FromArgb(190, Sx.SidebarDark));
-        _hudFg = new SolidBrush(Color.FromArgb(230, Sx.TextPrimary));
-        _minimapBg = new SolidBrush(Color.FromArgb(170, Sx.SidebarDark));
-        _zoneTitle = new SolidBrush(Color.FromArgb(38, Sx.TextPrimary));
-        _widgetBg = new SolidBrush(Color.FromArgb(200, Sx.CardDark));
-        BackColor = _settings.BgColor;
+        _hudBg = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Hud, "background", Color.FromArgb(190, Sx.SidebarDark)));
+        _hudFg = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Hud, "color", Color.FromArgb(230, Sx.TextPrimary)));
+        _minimapBg = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Minimap, "background", Color.FromArgb(170, Sx.SidebarDark)));
+        _zoneTitle = new SolidBrush(Css.CssSkin.Color(Css.CssDom.ZoneTitle, "background", Color.FromArgb(38, Sx.TextPrimary)));
+        _widgetBg = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Widget, "background", Color.FromArgb(200, Sx.CardDark)));
+        BackColor = Css.CssSkin.Color(canvas, "background", ThemeColor("canvas-bg", _settings.BgColor), tag: "canvas");
+    }
+
+    /// Плоский токен темы (то, что раньше было «мёртвым»): цвет по имени, иначе значение из настроек.
+    private static Color ThemeColor(string token, Color fallback)
+    {
+        var values = CssTheme.Current;
+        if (!values.RawVariables.TryGetValue(token, out var raw) || string.IsNullOrWhiteSpace(raw)) return fallback;
+        var resolver = new Css.CssValueResolver(values.RawVariables, new System.Collections.Generic.List<Css.CssDiagnostic>(),
+            new Css.CssPosition(values.Source, 1, 1));
+        return resolver.TryColor(raw, out var color) ? color : fallback;
+    }
+
+    /// Плоский числовой токен темы по имени.
+    private static double ThemeNumber(string token, double fallback)
+    {
+        var values = CssTheme.Current;
+        if (!values.RawVariables.TryGetValue(token, out var raw) || string.IsNullOrWhiteSpace(raw)) return fallback;
+        var resolver = new Css.CssValueResolver(values.RawVariables, new System.Collections.Generic.List<Css.CssDiagnostic>(),
+            new Css.CssPosition(values.Source, 1, 1));
+        return resolver.TryNumber(raw, out var number) ? number : fallback;
     }
 
     private void DisposeGraphics()
@@ -90,7 +121,8 @@ public partial class Form1
             _fontCache.Clear();
         }
 
-        var f = new Font("Segoe UI", key / 2f, style, GraphicsUnit.Pixel);
+        // Семейство шрифта холста берётся из токена --font-family: раньше «Segoe UI» было зашито.
+        var f = new Font(Sx.FontFamily, key / 2f, style, GraphicsUnit.Pixel);
         _fontCache[(key, style)] = f;
         return f;
     }
@@ -162,20 +194,63 @@ public partial class Form1
 
     private void DrawMarquee(Graphics g)
     {
-        using var path = ModKit.Round(_marquee, 6);
+        int radius = Css.CssSkin.Int(Css.CssDom.Canvas, "selection-radius", 6);
+        using var path = ModKit.Round(_marquee, radius);
         g.FillPath(_selectionBrush, path);
         g.DrawPath(_focusPen, path);
     }
 
     private void DrawWallpaper(Graphics g)
     {
-        if (_wallpaper == null) { using var b = new SolidBrush(_settings.BgColor); g.FillRectangle(b, ClientRectangle); return; }
+        // Картинка из темы (--wallpaper-image: url("data:...")) важнее пользовательских обоев.
+        if (CssTheme.Current.Images.Count > 0 && CssWallpaperImage() is { } themed)
+        {
+            g.DrawImage(themed, ClientRectangle);
+            return;
+        }
+        if (_wallpaper == null)
+        {
+            using var b = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Wallpaper, "background",
+                Css.CssSkin.Color(Css.CssDom.Canvas, "background", _settings.BgColor, tag: "canvas"), tag: "div"));
+            g.FillRectangle(b, ClientRectangle);
+            return;
+        }
         if (!_fading || _wallpaperPrev == null) { DrawBackdrop(g, _wallpaper); return; }
 
         DrawBackdrop(g, _wallpaperPrev);
         using var ia = new ImageAttributes();
         ia.SetColorMatrix(new ColorMatrix { Matrix33 = Math.Clamp(_fade, 0f, 1f) });
         g.DrawImage(_wallpaper, ClientRectangle, 0, 0, _wallpaper.Width, _wallpaper.Height, GraphicsUnit.Pixel, ia);
+    }
+
+    private Image? _themedWallpaper;
+    private string _themedWallpaperKey = "";
+
+    /// Обои, собранные темой: --wallpaper-image: url("data:..."). Кэшируются по ключу.
+    private Image? CssWallpaperImage()
+    {
+        string? raw = Css.CssSkin.Text(Css.CssDom.Wallpaper, "background-image", tag: "div")
+                      ?? Css.CssSkin.Text(Css.CssDom.Wallpaper, "background-image");
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (string.Equals(raw, _themedWallpaperKey, StringComparison.Ordinal) && _themedWallpaper is not null)
+            return _themedWallpaper;
+
+        _themedWallpaperKey = raw;
+        _themedWallpaper?.Dispose();
+        _themedWallpaper = null;
+        try
+        {
+            int open = raw.IndexOf("url(", StringComparison.OrdinalIgnoreCase);
+            if (open < 0) return null;
+            string uri = raw[(open + 4)..].Trim().Trim(')', '"', '\'').Trim();
+            if (CssTheme.Current.Images.TryGetValue(uri, out var bytes))
+            {
+                using var ms = new MemoryStream(bytes);
+                _themedWallpaper = Image.FromStream(ms);
+            }
+        }
+        catch (Exception ex) { Logger.Error("CssWallpaperImage", ex); }
+        return _themedWallpaper;
     }
 
     /// Обои уже подогнаны под размер окна, поэтому рисуем пиксель-в-пиксель:
@@ -387,16 +462,19 @@ public partial class Form1
         var r = Rectangle.Round(ToScreen(new RectangleF(w.X, w.Y, w.W, w.H)));
         if (!r.IntersectsWith(ClientRectangle)) return;
 
+        string classes = Css.CssDom.Widget + " " + Css.CssDom.WidgetBody;
+        var state = ReferenceEquals(_hover, w) ? Css.CssState.Hover : Css.CssState.None;
+
         // Анимация появления: лёгкое «всплытие» с небольшим перелётом.
         float pop = 1f;
         if (w.BornTick != 0)
         {
-            float t = (Environment.TickCount64 - w.BornTick) / 340f;
+            float t = (Environment.TickCount64 - w.BornTick) / Math.Clamp(Sx.TransitionDurationMs * 2f, 80f, 3000f);
             if (t >= 1f) w.BornTick = 0;
             else { pop = Ease.OutBack(t); _anim.Keep(); }
         }
 
-        var state = g.Save();
+        var state0 = g.Save();
         try
         {
             if (pop < 0.999f || pop > 1.001f)
@@ -408,7 +486,8 @@ public partial class Form1
                 g.TranslateTransform(-cx, -cy);
             }
 
-        int radius = Math.Max(2, (int)(_settings.WidgetCornerRadius * Math.Clamp(_zoom, 0.4f, 6f)));
+            int radius = Css.CssSkin.Int(classes, "border-radius",
+                Math.Max(2, (int)(_settings.WidgetCornerRadius * Math.Clamp(_zoom, 0.4f, 6f))), state);
             if (w.ShowShadow && _settings.ShowWidgetShadow)
                 DrawShadow(g, r, radius, Math.Max(3, (int)(8 * _zoom)), (int)(100 * Math.Clamp(pop, 0f, 1f)));
 
@@ -433,7 +512,7 @@ public partial class Form1
             }
             if (_multi.Contains(w) || ReferenceEquals(_hover, w)) DrawGrip(g, r);
         }
-        finally { g.Restore(state); }
+        finally { g.Restore(state0); }
     }
 
     private void DrawWidgetPlaceholder(Graphics g, Rectangle r, WidgetData w)
@@ -485,7 +564,8 @@ public partial class Form1
         g.DrawIcon(icon, Rectangle.Round(new RectangleF(r.X + 8 * _zoom, r.Y, 48 * _zoom, 48 * _zoom)));
         if (_settings.ShowFileLabels && _zoom > 0.35f)
         {
-            using var tb = new SolidBrush(Color.FromArgb(228, 236, 236, 242));
+            Color labelColor = Css.CssSkin.Color("file-label", "color", Color.FromArgb(228, 236, 236, 242));
+            using var tb = new SolidBrush(labelColor);
             g.DrawString(Path.GetFileName(f.Path), UiFont(Math.Max(7f, 10 * _zoom)), tb,
                 new RectangleF(r.X - 16 * _zoom, r.Y + 48 * _zoom, 96 * _zoom, 18 * _zoom), FmtCenter);
         }
@@ -537,9 +617,11 @@ public partial class Form1
     private void DrawMinimap(Graphics g)
     {
         var mr = MinimapRect;
-        DrawHelper.RoundRectInto(_path, mr, 12);
+        int radius = Css.CssSkin.Int(Css.CssDom.Minimap, "border-radius", 12);
+        DrawHelper.RoundRectInto(_path, mr, radius);
         g.FillPath(_minimapBg, _path);
-        using (var border = new Pen(Color.FromArgb(55, 255, 255, 255))) g.DrawPath(border, _path);
+        Color borderColor = Css.CssSkin.Color(Css.CssDom.Minimap, "border-color", Color.FromArgb(55, 255, 255, 255));
+        using (var border = new Pen(borderColor)) g.DrawPath(border, _path);
 
         var b = ContentBounds();
         var v = ViewWorld;
@@ -559,13 +641,14 @@ public partial class Form1
                 ModKit.FillRound(g, _minimapWinBrush, new RectangleF(p.X, p.Y, Math.Max(3, e.WorldRect.Width * sc), Math.Max(3, e.WorldRect.Height * sc)), 2f);
             }
 
-        using (var wb = new SolidBrush(Color.FromArgb(170, 255, 200, 80)))
+        using (var wb = new SolidBrush(Css.CssSkin.Color(Css.CssDom.Minimap, "color-widget", Color.FromArgb(170, 255, 200, 80))))
             foreach (var w in _settings.Widgets)
             { var p = Map(new PointF(w.X, w.Y)); ModKit.FillRound(g, wb, new RectangleF(p.X, p.Y, Math.Max(3, w.W * sc), Math.Max(3, w.H * sc)), 2f); }
 
         var vp = Map(v.Location);
-        using var pen = new Pen(Color.FromArgb(225, 255, 255, 255), 1.5f);
-        ModKit.DrawRound(g, pen, new RectangleF(vp.X, vp.Y, Math.Max(6, v.Width * sc), Math.Max(6, v.Height * sc)), 3f);
+        using var pen = new Pen(Css.CssSkin.Color(Css.CssDom.MinimapViewport, "border-color", Color.FromArgb(225, 255, 255, 255)), 1.5f);
+        int vpRadius = Css.CssSkin.Int(Css.CssDom.MinimapViewport, "border-radius", 3);
+        ModKit.DrawRound(g, pen, new RectangleF(vp.X, vp.Y, Math.Max(6, v.Width * sc), Math.Max(6, v.Height * sc)), vpRadius);
     }
 
     private void NavigateMinimap(Point screen)
@@ -596,7 +679,8 @@ public partial class Form1
                                                   size.Width + 20 * UiScale, 28 * UiScale));
         DrawHelper.RoundRectInto(_path, _hudRect, _hudRect.Height / 2);
         g.FillPath(_hudBg, _path);
-        using (var border = new Pen(Color.FromArgb(45, Sx.Accent))) g.DrawPath(border, _path);
+        Color hudBorder = Css.CssSkin.Color(Css.CssDom.Hud, "border-color", Color.FromArgb(45, Sx.Accent));
+        using (var border = new Pen(hudBorder)) g.DrawPath(border, _path);
         g.DrawString(text, font, _hudFg, new RectangleF(_hudRect.X + 10, _hudRect.Y, _hudRect.Width - 10, _hudRect.Height), FmtLeft);
     }
 
@@ -605,11 +689,17 @@ public partial class Form1
         if ((_wm?.Count ?? 0) > 0 || _settings.Widgets.Count > 0 || _settings.Zones.Count > 0
             || _settings.DroppedFiles.Count > 0 || _settings.Strokes.Count > 0) return;
 
-        using var muted = new SolidBrush(Color.FromArgb(85, Sx.TextPrimary));
+        // Подсказка пустого холста тоже оформляется темой: .empty-hint + .empty-hint-title.
+        Color hintColor = Css.CssSkin.Color("empty-hint", "color", Color.FromArgb(85, Sx.TextPrimary));
+        using var muted = new SolidBrush(hintColor);
+        Color titleColor = Css.CssSkin.Color("empty-hint empty-hint-title", "color", hintColor);
+        using var titleBrush = new SolidBrush(titleColor);
         float s = UiScale;
-        g.DrawString(Lang.Get("EmptyDesktop"), UiFont(26 * s, FontStyle.Bold), muted,
+        float titleSize = (float)Css.CssSkin.Number("empty-hint empty-hint-title", "font-size", 26 * s);
+        float bodySize = (float)Css.CssSkin.Number("empty-hint", "font-size", 13 * s);
+        g.DrawString(Lang.Get("EmptyDesktop"), UiFont(titleSize, FontStyle.Bold), titleBrush,
             new RectangleF(0, ClientSize.Height / 2f - 42 * s, ClientSize.Width, 40 * s), FmtCenter);
-        g.DrawString(Lang.Get("DragFilesHint"), UiFont(13 * s), muted,
+        g.DrawString(Lang.Get("DragFilesHint"), UiFont(bodySize), muted,
             new RectangleF(0, ClientSize.Height / 2f + 6 * s, ClientSize.Width, 26 * s), FmtCenter);
     }
 }

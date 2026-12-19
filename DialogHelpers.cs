@@ -47,20 +47,24 @@ internal static class DialogHelpers
             try { int pref = DWMWCP_ROUND; DwmSetWindowAttribute(form.Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int)); } catch { }
             return;
         }
-        using var p = Sx.Round(new Rectangle(0, 0, form.Width, form.Height), 10);
+        int radius = Css.CssSkin.Int(Css.CssDom.Dialog, "border-radius", Math.Max(4, Sx.PlateRadius - 2), tag: "form");
+        using var p = Sx.Round(new Rectangle(0, 0, form.Width, form.Height), radius);
         var old = form.Region;
         form.Region = new Region(p);
         old?.Dispose();
     }
 
-    /// Появление диалога: плавное проявление и лёгкий подъём снизу (≈200 мс, кривая замедления).
+    /// Появление диалога: плавное проявление и лёгкий подъём снизу.
+    /// Длительность берётся из токена --transition-duration, а при системном «уменьшить движение» анимация выключается.
     public static void EnableFadeIn(Form form)
     {
-        if (ReduceMotion) { form.Opacity = 1; return; }
+        // Заодно подключаем CSS-состояния ко всем контролам диалога (включая созданные позже).
+        Css.CssStateBinder.Track(form);
+        if (ReduceMotion || Sx.TransitionDurationMs <= 0) { form.Opacity = 1; return; }
         form.Opacity = 0;
 
         const int lift = 14;
-        const float durationMs = 210f;
+        float durationMs = Math.Clamp(Sx.TransitionDurationMs * 1.3f, 60f, 2000f);
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new System.Windows.Forms.Timer { Interval = 10 };
         int targetTop = 0;
@@ -86,9 +90,12 @@ internal static class DialogHelpers
 
     public static Panel CreateTitleBar(Form form, string title)
     {
-        var bar = new Panel { Dock = DockStyle.Top, Height = 42, BackColor = Sx.SidebarDark };
+        int barHeight = Math.Max(30, Sx.TitleHeight + 10);
+        var bar = new Panel { Dock = DockStyle.Top, Height = barHeight, BackColor = Sx.SidebarDark };
+        Css.CssStateBinder.Attach(bar, Css.CssDom.DialogTitlebar);
         bar.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(form.Handle, 0xA1, (IntPtr)0x2, IntPtr.Zero); } };
-        var lbl = new Label { Text = title ?? "", ForeColor = Sx.TextPrimary, Font = Sx.FontSubheader, BackColor = Sx.SidebarDark, Location = new Point(16, 12), AutoSize = true };
+        var lbl = new Label { Text = title ?? "", ForeColor = Sx.TextPrimary, Font = Sx.FontSubheader, BackColor = Sx.SidebarDark, Location = new Point(16, (barHeight - Sx.FontSubheader.Height) / 2), AutoSize = true };
+        Css.CssStateBinder.Attach(lbl, Css.CssDom.DialogTitle);
         lbl.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(form.Handle, 0xA1, (IntPtr)0x2, IntPtr.Zero); } };
         bar.Controls.Add(lbl);
         var close = new CloseButton { Location = new Point(bar.Width - 44, 3), Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -99,8 +106,10 @@ internal static class DialogHelpers
 
     public static Panel CreateFooter(Form form, Action onSave, Action onReset)
     {
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Sx.BgDark };
-        footer.Paint += (s, e) => { using var pen = new Pen(Sx.BorderDark); e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
+        int height = Math.Max(52, Sx.SpacingLoose * 2 + 16);
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = height, BackColor = Sx.BgDark };
+        Css.CssStateBinder.Attach(footer, Css.CssDom.DialogFooter);
+        footer.Paint += (s, e) => { using var pen = new Pen(Sx.Divider); e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
         var save = new RoundButton { Text = Lang.Get("Save"), Variant = RoundButton.Style.Primary, Width = 140, Height = 36 };
         var cancel = new RoundButton { Text = Lang.Get("Cancel"), Width = 120, Height = 36 };
         var reset = new RoundButton { Text = Lang.Get("Reset"), Width = 120, Height = 36 };

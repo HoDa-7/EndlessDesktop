@@ -58,8 +58,32 @@ public sealed class CssThemeMetadata
 /// <summary>Полностью загруженная тема: правила, переменные, метаданные, диагностика.</summary>
 public sealed class CssCompiledTheme
 {
+    public CssCompiledTheme() { }
+
+    /// Копия темы, но со своим контекстом @media.
+    /// Переменные внутри @media применяются к словарю, поэтому плоские токены (Sx) получают
+    /// правильные значения, а условные правила убираются — второй раз фильтровать их уже нельзя.
+    public CssCompiledTheme WithMedia(CssMediaContext context)
+    {
+        if (ConditionalVariables.Count == 0) return this;
+
+        var copy = new CssCompiledTheme { Source = Source, Loaded = Loaded };
+        foreach (var (name, value) in EffectiveVariables(context)) copy.Variables[name] = value;
+        foreach (var rule in Rules) if (rule.Media is null) copy.Rules.Add(rule);
+        copy.Keyframes.AddRange(Keyframes);
+        copy.Diagnostics.AddRange(Diagnostics);
+        copy.Images.Clear();
+        foreach (var (key, value) in Images) copy.Images[key] = value;
+        copy.Metadata.Name = Metadata.Name; copy.Metadata.Author = Metadata.Author;
+        copy.Metadata.Version = Metadata.Version; copy.Metadata.Description = Metadata.Description;
+        copy.Metadata.Extends = Metadata.Extends; copy.Metadata.Dark = Metadata.Dark;
+        return copy;
+    }
+
     public List<CssRule> Rules { get; } = new();
     public Dictionary<string, string> Variables { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// Переменные из правил внутри @media: применяются только при подходящем контексте.
+    public List<(CssMediaQuery Query, string Name, string Value)> ConditionalVariables { get; } = new();
     public List<CssKeyframes> Keyframes { get; } = new();
     public List<CssDiagnostic> Diagnostics { get; } = new();
     public CssThemeMetadata Metadata { get; } = new();
@@ -69,6 +93,23 @@ public sealed class CssCompiledTheme
     public bool Loaded { get; set; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == CssSeverity.Error);
+
+    /// Итоговые переменные для контекста @media: обычные значения, поверх — подходящие условные.
+    /// Раньше переменные из @media складывались в общий словарь безусловно, и тема с
+    /// `@media (prefers-color-scheme: light)` всегда становилась светлой.
+    public Dictionary<string, string> EffectiveVariables(CssMediaContext context)
+    {
+        if (ConditionalVariables.Count == 0) return Variables;
+
+        var result = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase);
+        foreach (var (query, name, value) in ConditionalVariables)
+            if (CssMediaEvaluator.Matches(query, context)) result[name] = value;
+        return result;
+    }
+
+    /// Все имена переменных, включая условные (для линтера).
+    public IEnumerable<string> AllVariableNames
+        => Variables.Keys.Concat(ConditionalVariables.Select(v => v.Name)).Distinct(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -180,12 +221,16 @@ public sealed class CssThemeLoader
 
         foreach (var rule in sheet.Rules) theme.Rules.Add(rule);
 
-        // Переменные: собираем в порядке появления; !important и поздние объявления выигрывают.
+        // Переменные: собираем в порядке появления; поздние объявления выигрывают.
+        // Значения внутри @media не применяются безусловно — они уходят в ConditionalVariables
+        // и участвуют только при подходящем контексте (CssCompiledTheme.EffectiveVariables).
         foreach (var rule in sheet.Rules)
             foreach (var decl in rule.Declarations)
             {
                 if (!decl.Property.StartsWith("--", StringComparison.Ordinal)) continue;
-                theme.Variables[decl.Property[2..]] = decl.Value;
+                string name = decl.Property[2..];
+                if (rule.Media is { } query) theme.ConditionalVariables.Add((query, name, decl.Value));
+                else theme.Variables[name] = decl.Value;
             }
 
         CollectImages(text, theme);

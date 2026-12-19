@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -18,6 +19,30 @@ public class ModernColorDialog : Form
     private readonly Panel _preview = new();
     private readonly ModernTextBox _hex = new() { Width = 120 };
     private readonly Label _lbl = new();
+    private readonly FlowLayoutPanel _presets;
+
+    /// Пресеты цветов: тема может задать --color-presets: #fff, #000, ...
+    private static Color[] CurrentPresets()
+    {
+        string? raw = Css.CssSkin.TokenText("color-presets");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var list = new List<Color>();
+            var resolver = new Css.CssValueResolver(CssTheme.Current.RawVariables, new List<Css.CssDiagnostic>(),
+                new Css.CssPosition(CssTheme.Current.Source, 1, 1));
+            foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (resolver.TryColor(part, out var c)) list.Add(c);
+            if (list.Count > 0) return list.ToArray();
+        }
+        return PresetColors;
+    }
+
+    private static readonly Color[] PresetColors =
+    {
+        Color.White, Color.Black, Color.FromArgb(96, 205, 255), Color.FromArgb(255, 50, 150),
+        Color.FromArgb(255, 200, 87), Color.FromArgb(123, 228, 149), Color.FromArgb(180, 120, 255),
+        Color.FromArgb(250, 220, 100), Color.FromArgb(200, 30, 30, 35), Color.FromArgb(0, 120, 215)
+    };
 
     public Color Color
     {
@@ -50,9 +75,10 @@ public class ModernColorDialog : Form
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new Rectangle(0, 0, _preview.Width - 1, _preview.Height - 1);
-            using (var p = Sx.Round(r, 6)) { g.SetClip(p); Sx.Checker(g, r); g.ResetClip(); }
-            using (var p = Sx.Round(r, 6)) using (var b = new SolidBrush(Color)) g.FillPath(b, p);
-            using (var p = Sx.Round(r, 6)) using (var pen = new Pen(Sx.BorderDark)) g.DrawPath(pen, p);
+            int swatchRadius = Css.CssSkin.Int("swatch", "border-radius", 6);
+            using (var p = Sx.Round(r, swatchRadius)) { g.SetClip(p); Sx.Checker(g, r); g.ResetClip(); }
+            using (var p = Sx.Round(r, swatchRadius)) using (var b = new SolidBrush(Color)) g.FillPath(b, p);
+            using (var p = Sx.Round(r, swatchRadius)) using (var pen = new Pen(Sx.BorderDark)) g.DrawPath(pen, p);
         };
 
         _hex.Location = new Point(74, 172);
@@ -68,32 +94,45 @@ public class ModernColorDialog : Form
         _alphaBar = new AlphaBar { Location = new Point(18, 214), Size = new Size(280, 24) };
         _alphaBar.Changed += (s, e) => { if (_sync) return; _alpha = _alphaBar.Value; SyncRest(); };
 
-        var presets = new FlowLayoutPanel { Location = new Point(18, 248), Size = new Size(282, 62), BackColor = Sx.BgDark };
-        Color[] colors =
-        {
-            Color.White, Color.Black, Color.FromArgb(96, 205, 255), Color.FromArgb(255, 50, 150),
-            Color.FromArgb(255, 200, 87), Color.FromArgb(123, 228, 149), Color.FromArgb(180, 120, 255),
-            Color.FromArgb(250, 220, 100), Color.FromArgb(200, 30, 30, 35), Color.FromArgb(0, 120, 215)
-        };
-        foreach (var c in colors)
-        {
-            var sw = new ColorSwatch { SelectedColor = c, Width = 46, Height = 24, Margin = new Padding(0, 0, 6, 6) };
-            sw.Click += (s, e) => Color = c;
-            presets.Controls.Add(sw);
-        }
+        _presets = new FlowLayoutPanel { Location = new Point(18, 248), Size = new Size(282, 62), BackColor = Sx.BgDark };
+        Css.CssStateBinder.Attach(_presets, "color-presets");
+        RebuildPresets();
 
         var ok = new RoundButton { Text = "OK", Variant = RoundButton.Style.Primary, Width = 130, Height = 34, Location = new Point(18, 320) };
         ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
         var cancel = new RoundButton { Text = Lang.Get("Cancel"), Width = 130, Height = 34, Location = new Point(168, 320) };
         cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
 
-        body.Controls.AddRange(new Control[] { _field, _hue, _preview, _hex, _lbl, _alphaBar, presets, ok, cancel });
+        body.Controls.AddRange(new Control[] { _field, _hue, _preview, _hex, _lbl, _alphaBar, _presets, ok, cancel });
         Controls.Add(body);
         Controls.Add(DialogHelpers.CreateTitleBar(this, Lang.Get("Color")));
 
         Load += (s, e) => { DialogHelpers.ApplyRoundedCorners(this); SyncAll(); };
         KeyPreview = true;
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+        CssTheme.MediaChanged += OnMediaChanged;
+        FormClosed += (s, e) => CssTheme.MediaChanged -= OnMediaChanged;
+    }
+
+    private void OnMediaChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke(new Action(OnMediaChanged)); return; }
+        RebuildPresets();
+        Invalidate(true);
+    }
+
+    private void RebuildPresets()
+    {
+        _presets.SuspendLayout();
+        _presets.Controls.Clear();
+        foreach (var c in CurrentPresets())
+        {
+            var sw = new ColorSwatch { SelectedColor = c, Width = 46, Height = 24, Margin = new Padding(0, 0, 6, 6) };
+            sw.Click += (s, e) => Color = c;
+            _presets.Controls.Add(sw);
+        }
+        _presets.ResumeLayout();
     }
 
     private void SyncAll()
@@ -268,10 +307,11 @@ public class ModernColorDialog : Form
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-            using (var p = Sx.Round(r, 5)) { g.SetClip(p); Sx.Checker(g, r); g.ResetClip(); }
-            using (var p = Sx.Round(r, 5))
+            int bandRadius = Css.CssSkin.Int(Css.CssDom.SliderTrack, "border-radius", 5);
+            using (var p = Sx.Round(r, bandRadius)) { g.SetClip(p); Sx.Checker(g, r); g.ResetClip(); }
+            using (var p = Sx.Round(r, bandRadius))
             using (var b = new LinearGradientBrush(r, Color.Transparent, BaseColor, LinearGradientMode.Horizontal)) g.FillPath(b, p);
-            using (var p = Sx.Round(r, 5)) using (var pen = new Pen(Sx.BorderDark)) g.DrawPath(pen, p);
+            using (var p = Sx.Round(r, bandRadius)) using (var pen = new Pen(Sx.BorderDark)) g.DrawPath(pen, p);
             int x = (int)(_val / 255f * (Width - 2));
             using (var tb = new SolidBrush(Color.White)) g.FillEllipse(tb, x - 5, 3, 12, Height - 7);
             using (var tp = new Pen(Color.FromArgb(90, 0, 0, 0))) g.DrawEllipse(tp, x - 5, 3, 12, Height - 7);

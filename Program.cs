@@ -62,6 +62,14 @@ internal static class Program
             return;
         }
 
+        // Интеграция движка с интерфейсом (этап 7): тема реально меняет отрисовку.
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--selftest-integration", StringComparer.OrdinalIgnoreCase))
+        {
+            AppPaths.Init();
+            Environment.ExitCode = SelfTest.RunIntegration();
+            return;
+        }
+
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--dump-windows", StringComparer.OrdinalIgnoreCase))
         {
             AppPaths.Init();

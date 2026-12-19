@@ -59,6 +59,11 @@ public static class Sx
     public static Color IconColor = Css.CssDefaults.IconColor;
     public static Color IconColorHover = Css.CssDefaults.IconColorHover;
 
+    /// Кривая плавности из токена --transition-easing.
+    public static Css.CssEasing CssEase => Css.CssEasing.Parse(TransitionEasing);
+    /// Есть ли у пользователя системная настройка «уменьшить движение» или тема её отключила.
+    public static bool ReduceMotion => DialogHelpers.ReduceMotion;
+
     public static float FontSizeBase = Css.CssDefaults.FontSizeBase;
     public static float FontSizeSmall = Css.CssDefaults.FontSizeSmall;
     public static float LineHeight = Css.CssDefaults.LineHeight;
@@ -68,13 +73,91 @@ public static class Sx
     public static int SpacingLoose = Css.CssDefaults.SpacingLoose;
     public static int TransitionDurationMs = Css.CssDefaults.TransitionDurationMs;
 
-    public static readonly Font FontBody = new("Segoe UI", 9.5f);
-    public static readonly Font FontBodyBold = new("Segoe UI Semibold", 9.5f, FontStyle.Bold);
-    public static readonly Font FontHeader = new("Segoe UI Semibold", 15f);
-    public static readonly Font FontSubheader = new("Segoe UI Semibold", 10.5f);
-    public static readonly Font FontSmall = new("Segoe UI", 8.5f);
-    public static readonly Font IconFont = new("Segoe MDL2 Assets", 13f, GraphicsUnit.Pixel);
-    public static readonly Font IconFontSmall = new("Segoe MDL2 Assets", 10f, GraphicsUnit.Pixel);
+    // ── этап 7: семейство шрифта, роли, анимация ──
+    public static string FontFamily = Css.CssDefaults.FontFamily;
+    public static string FontFamilyMono = Css.CssDefaults.FontFamilyMono;
+    public static float FontSizeTitle = Css.CssDefaults.FontSizeTitle;
+    public static float FontSizeSubheader = Css.CssDefaults.FontSizeSubheader;
+    public static int FontWeightNormal = Css.CssDefaults.FontWeightNormal;
+    public static int FontWeightSemibold = Css.CssDefaults.FontWeightSemibold;
+    public static int TitleHeight = Css.CssDefaults.TitleHeight;
+    public static string TransitionEasing = Css.CssDefaults.TransitionEasing;
+    public static int AnimationSpeed = Css.CssDefaults.AnimationSpeed;
+
+    // Шрифты пересобираются при смене темы: раньше они были static readonly и не зависели от токенов.
+    private static Font _fontBody = null!, _fontBodyBold = null!, _fontHeader = null!,
+                         _fontSubheader = null!, _fontSmall = null!, _fontMono = null!,
+                         _iconFont = null!, _iconFontSmall = null!;
+    private static bool _fontsBuilt;
+
+    public static Font FontBody { get { EnsureFonts(); return _fontBody; } }
+    public static Font FontBodyBold { get { EnsureFonts(); return _fontBodyBold; } }
+    public static Font FontHeader { get { EnsureFonts(); return _fontHeader; } }
+    public static Font FontSubheader { get { EnsureFonts(); return _fontSubheader; } }
+    public static Font FontSmall { get { EnsureFonts(); return _fontSmall; } }
+    public static Font FontMono { get { EnsureFonts(); return _fontMono; } }
+    public static Font IconFont { get { EnsureFonts(); return _iconFont; } }
+    public static Font IconFontSmall { get { EnsureFonts(); return _iconFontSmall; } }
+
+    /// Пересобирает шрифты из текущих токенов и освобождает прежние.
+    public static void RebuildFonts()
+    {
+        var old = _fontsBuilt ? new[] { _fontBody, _fontBodyBold, _fontHeader, _fontSubheader, _fontSmall, _fontMono } : null;
+        string family = ResolveFamily(FontFamily, "Segoe UI");
+        string bold = ResolveFamily(FontFamily, "Segoe UI", bold: true);
+        string mono = ResolveFamily(FontFamilyMono, "Consolas");
+        float baseSize = FontSizeBase;
+        _fontBody = new Font(family, baseSize);
+        _fontBodyBold = new Font(bold, baseSize, FontStyle.Bold);
+        _fontHeader = new Font(bold, FontSizeTitle);
+        _fontSubheader = new Font(bold, FontSizeSubheader);
+        _fontSmall = new Font(family, FontSizeSmall);
+        _fontMono = new Font(mono, baseSize);
+        _iconFont = new Font("Segoe MDL2 Assets", 13f, GraphicsUnit.Pixel);
+        _iconFontSmall = new Font("Segoe MDL2 Assets", 10f, GraphicsUnit.Pixel);
+        _fontsBuilt = true;
+
+        // Старые шрифты освобождаем после пересборки: к этому моменту контролы уже возьмут новые.
+        if (old is not null)
+            foreach (var f in old) { try { f?.Dispose(); } catch { } }
+    }
+
+    private static void EnsureFonts()
+    {
+        if (_fontsBuilt) return;
+        try { RebuildFonts(); }
+        catch
+        {
+            // Шрифт из темы не установлен — падать из-за этого нельзя.
+            _fontBody = new Font("Segoe UI", 9.5f);
+            _fontBodyBold = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            _fontHeader = new Font("Segoe UI", 15f, FontStyle.Bold);
+            _fontSubheader = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            _fontSmall = new Font("Segoe UI", 8.5f);
+            _fontMono = new Font("Consolas", 9.5f);
+            _iconFont = new Font("Segoe MDL2 Assets", 13f, GraphicsUnit.Pixel);
+            _iconFontSmall = new Font("Segoe MDL2 Assets", 10f, GraphicsUnit.Pixel);
+            _fontsBuilt = true;
+        }
+    }
+
+    /// Подбирает установленное семейство: тема может указать «Inter, Segoe UI» —
+    /// берём первое доступное, иначе запасное.
+    private static string ResolveFamily(string? wanted, string fallback, bool bold = false)
+    {
+        foreach (var raw in (wanted ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string name = raw.Trim('"', '\'').Trim();
+            if (name.Length == 0) continue;
+            try
+            {
+                using var probe = new FontFamily(name);
+                if (string.Equals(probe.Name, name, StringComparison.OrdinalIgnoreCase)) return name;
+            }
+            catch { }
+        }
+        return bold ? (fallback == "Segoe UI" ? "Segoe UI Semibold" : fallback) : fallback;
+    }
 
     public static void ApplyAccent(Color c)
     {
@@ -149,12 +232,38 @@ public static class Sx
         SpacingDense = v.SpacingDense;
         SpacingLoose = v.SpacingLoose;
         TransitionDurationMs = v.TransitionDurationMs;
+
+        FontFamily = v.FontFamily;
+        FontFamilyMono = v.FontFamilyMono;
+        FontSizeTitle = v.FontSizeTitle;
+        FontSizeSubheader = v.FontSizeSubheader;
+        FontWeightNormal = v.FontWeightNormal;
+        FontWeightSemibold = v.FontWeightSemibold;
+        TitleHeight = Math.Clamp(v.TitleHeight, 12, 200);
+        TransitionEasing = v.TransitionEasing;
+        AnimationSpeed = Math.Clamp(v.AnimationSpeed, 1, 20);
+
+        // Шрифты зависят от токенов — пересобираем, иначе тема не могла менять типографику.
+        RebuildFonts();
     }
 
     /// Радиусы и отступы вынесены из кода: их можно менять CSS-темой.
     public static int Radius = 7;
     public static int PlateRadius = 12;
     public static int Spacing = 16;
+
+    /// Центрированный/обычный StringFormat с межстрочным интервалом из --line-height.
+    public static StringFormat TextFormat(StringAlignment align = StringAlignment.Near, bool wrap = false)
+    {
+        var fmt = new StringFormat
+        {
+            Alignment = align,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = wrap ? 0 : StringFormatFlags.NoWrap
+        };
+        return fmt;
+    }
 
     public static GraphicsPath Round(Rectangle r, int radius)
     {
@@ -186,7 +295,17 @@ public class RoundButton : Control
     public enum Style { Primary, Secondary, Danger }
     private Style _variant = Style.Secondary;
     private bool _hover, _down;
-    public Style Variant { get => _variant; set { _variant = value; Invalidate(); } }
+    public Style Variant
+    {
+        get => _variant;
+        set
+        {
+            _variant = value;
+            // Классы кнопки меняются вместе с вариантом: тема видит .button-primary и т.п.
+            Css.CssStateBinder.SetClasses(this, Css.CssStateBinder.AutoClasses(this));
+            Invalidate();
+        }
+    }
 
     public RoundButton()
     {
@@ -204,8 +323,12 @@ public class RoundButton : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        // Состояние CSS может дополнительно подсветить кнопку (например, :focus-visible).
+        // Состояние и классы CSS: тема может переопределить любой вариант кнопки.
         var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 7, state, "button");
+        float opacity = (float)Css.CssSkin.Number(classes, "opacity", 1.0, state, "button");
+
         Color bg = _variant switch
         {
             Style.Primary => _down ? Sx.AccentPress : _hover ? Sx.AccentHover : Sx.Accent,
@@ -213,19 +336,29 @@ public class RoundButton : Control
             _ => _down ? Sx.SelectedItem : _hover ? Sx.HoverItem : Sx.TabActiveBg
         };
         if (!Enabled) bg = Sx.DisabledColor;
-        using (var path = Sx.Round(r, 7))
+        bg = Css.CssSkin.Color(classes, "background", bg, state, "button");
+
+        using (var path = Sx.Round(r, radius))
         using (var b = new SolidBrush(bg)) g.FillPath(b, path);
-        if (_variant == Style.Secondary) { using var path = Sx.Round(r, 7); using var pen = new Pen(Sx.BorderDark); g.DrawPath(pen, path); }
+        if (_variant == Style.Secondary)
+        {
+            Color border = Css.CssSkin.Color(classes, "border-color", Sx.BorderDark, state, "button");
+            float bw = (float)Css.CssSkin.Number(classes, "border-width", 1.0, state, "button");
+            using var path = Sx.Round(r, radius); using var pen = new Pen(border, Math.Max(1f, bw)); g.DrawPath(pen, path);
+        }
 
         // Кольцо фокуса рисуется только для клавиатурного фокуса (focus-visible), как в CSS.
         if (state.HasFlag(Css.CssState.FocusVisible) && Enabled)
         {
-            using var ring = new Pen(Sx.FocusRing, 2f);
-            using var path = Sx.Round(Rectangle.Inflate(r, -1, -1), 6);
+            Color ringColor = Css.CssSkin.Color(classes, "outline-color", Sx.FocusRing, state, "button");
+            using var ring = new Pen(ringColor, 2f);
+            using var path = Sx.Round(Rectangle.Inflate(r, -1, -1), Math.Max(0, radius - 1));
             g.DrawPath(ring, path);
         }
 
         Color fg = !Enabled ? Sx.TextMuted : _variant == Style.Primary ? Sx.AccentText : Sx.TextPrimary;
+        if (opacity < 0.999f) fg = Color.FromArgb(Math.Clamp((int)(255 * opacity), 0, 255), fg);
+        fg = Css.CssSkin.Color(classes, "color", fg, state, "button");
         TextRenderer.DrawText(g, Text, Font, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 }
@@ -237,14 +370,25 @@ public class CloseButton : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Size = new Size(40, 36); Cursor = Cursors.Hand;
+        Css.CssStateBinder.Attach(this, Css.CssDom.Button + " " + Css.CssDom.ButtonClose);
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (_hover) { using var b = new SolidBrush(Sx.Danger); using var p = Sx.Round(new Rectangle(5, 4, Width - 10, Height - 8), 5); g.FillPath(b, p); }
-        using var pen = new Pen(_hover ? Color.White : Sx.TextMuted, 1.6f);
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 5, state, "button");
+        if (_hover)
+        {
+            Color back = Css.CssSkin.Color(classes, "background", Sx.Danger, state, "button");
+            using var b = new SolidBrush(back);
+            using var p = Sx.Round(new Rectangle(5, 4, Width - 10, Height - 8), radius);
+            g.FillPath(b, p);
+        }
+        Color stroke = Css.CssSkin.Color(classes, "color", _hover ? Color.White : Sx.TextMuted, state, "button");
+        using var pen = new Pen(stroke, 1.6f);
         int cx = Width / 2, cy = Height / 2, s = 5;
         g.DrawLine(pen, cx - s, cy - s, cx + s, cy + s);
         g.DrawLine(pen, cx + s, cy - s, cx - s, cy + s);
@@ -271,8 +415,14 @@ public class ModernTextBox : Panel
     {
         base.OnPaint(e);
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Sx.Round(new Rectangle(0, 0, Width - 1, Height - 1), 6);
-        using var pen = new Pen(Inner.Focused ? Sx.Accent : Sx.BorderDark, Inner.Focused ? 1.5f : 1f);
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 6, state, "input");
+        Color border = Inner.Focused
+            ? Css.CssSkin.Color(classes, "border-color", Sx.Accent, state | Css.CssState.Focus, "input")
+            : Css.CssSkin.Color(classes, "border-color", Sx.BorderDark, state, "input");
+        using var path = Sx.Round(new Rectangle(0, 0, Width - 1, Height - 1), radius);
+        using var pen = new Pen(border, Inner.Focused ? 1.5f : 1f);
         g.DrawPath(pen, path);
     }
 }
@@ -287,6 +437,7 @@ public class ToggleSwitch : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Size = new Size(44, 24); Cursor = Cursors.Hand;
+        Css.CssStateBinder.Attach(this, Css.CssDom.Toggle + " " + Css.CssDom.Checkbox);
         _anim.Tick += (s, e) =>
         {
             float t = _checked ? 1f : 0f, d = t - _pos;
@@ -300,11 +451,15 @@ public class ToggleSwitch : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         int h = Height - 2, w = Width - 2;
+        var state = Css.CssStateBinder.StateOf(this) | (_checked ? Css.CssState.Checked : Css.CssState.None);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        Color track = Css.CssSkin.Color(classes, "background", _checked ? Sx.CheckboxCheck : Sx.CheckboxBg, state);
         using (var path = Sx.Round(new Rectangle(1, 1, w, h), h / 2))
-        using (var b = new SolidBrush(_checked ? Sx.CheckboxCheck : Sx.CheckboxBg)) g.FillPath(b, path);
+        using (var b = new SolidBrush(track)) g.FillPath(b, path);
         int knob = h - 4;
         int x = 3 + (int)(_pos * (w - knob - 4));
-        using var kb = new SolidBrush(_checked ? Sx.AccentText : Sx.TextPrimary);
+        Color knobColor = Css.CssSkin.Color(classes, "color", _checked ? Sx.AccentText : Sx.TextPrimary, state);
+        using var kb = new SolidBrush(knobColor);
         g.FillEllipse(kb, x, 3, knob, knob);
     }
     protected override void Dispose(bool d) { if (d) { _anim.Stop(); _anim.Dispose(); } base.Dispose(d); }
@@ -381,14 +536,23 @@ public class ModernNumeric : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Sx.Round(r, 6)) using (var b = new SolidBrush(Sx.InputBg)) g.FillPath(b, path);
-        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(Inner.Focused ? Sx.FocusRing : _hover ? Sx.ScrollbarThumbHover : Sx.BorderDark)) g.DrawPath(pen, path);
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 6, state, "input");
+        Color fill = Css.CssSkin.Color(classes, "background", Sx.InputBg, state, "input");
+        using (var path = Sx.Round(r, radius)) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+        Color border = Inner.Focused
+            ? Css.CssSkin.Color(classes, "border-color", Sx.FocusRing, state | Css.CssState.Focus, "input")
+            : Css.CssSkin.Color(classes, "border-color", _hover ? Sx.ScrollbarThumbHover : Sx.BorderDark, state, "input");
+        using (var path = Sx.Round(r, radius)) using (var pen = new Pen(border)) g.DrawPath(pen, path);
         var ur = new Rectangle(Width - 28, 2, 26, Height / 2 - 2);
         var dr = new Rectangle(Width - 28, Height / 2, 26, Height / 2 - 2);
-        if (_up) { using var b = new SolidBrush(Sx.HoverItem); using var p = Sx.Round(ur, 4); g.FillPath(b, p); }
-        if (_dn) { using var b = new SolidBrush(Sx.HoverItem); using var p = Sx.Round(dr, 4); g.FillPath(b, p); }
-        TextRenderer.DrawText(g, "\uE70E", Sx.IconFontSmall, ur, Sx.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        TextRenderer.DrawText(g, "\uE70D", Sx.IconFontSmall, dr, Sx.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        int arrowRadius = Math.Max(2, radius - 2);
+        if (_up) { using var b = new SolidBrush(Sx.HoverItem); using var p = Sx.Round(ur, arrowRadius); g.FillPath(b, p); }
+        if (_dn) { using var b = new SolidBrush(Sx.HoverItem); using var p = Sx.Round(dr, arrowRadius); g.FillPath(b, p); }
+        Color iconColor = Css.CssSkin.Color(classes, "color", Sx.TextMuted, state, "input");
+        TextRenderer.DrawText(g, "\uE70E", Sx.IconFontSmall, ur, iconColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, "\uE70D", Sx.IconFontSmall, dr, iconColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -400,6 +564,7 @@ public class ColorSwatch : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Size = new Size(70, 26); Cursor = Cursors.Hand;
+        Css.CssStateBinder.Attach(this, "swatch");
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -407,9 +572,13 @@ public class ColorSwatch : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Sx.Round(r, 6)) { g.SetClip(path); Sx.Checker(g, r); g.ResetClip(); }
-        using (var path = Sx.Round(r, 6)) using (var b = new SolidBrush(_color)) g.FillPath(b, path);
-        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(_hover ? Sx.Accent : Sx.BorderDark)) g.DrawPath(pen, path);
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 6, state);
+        using (var path = Sx.Round(r, radius)) { g.SetClip(path); Sx.Checker(g, r); g.ResetClip(); }
+        using (var path = Sx.Round(r, radius)) using (var b = new SolidBrush(_color)) g.FillPath(b, path);
+        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.Accent : Sx.BorderDark, state);
+        using (var path = Sx.Round(r, radius)) using (var pen = new Pen(border)) g.DrawPath(pen, path);
     }
 }
 
@@ -435,6 +604,7 @@ public class ModernCombo : Control
         _items = items ?? Array.Empty<string>();
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Height = 32; Width = 190; Cursor = Cursors.Hand;
+        Css.CssStateBinder.Attach(this, Css.CssDom.TextInput + " " + Css.CssDom.Button);
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -456,10 +626,16 @@ public class ModernCombo : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Sx.Round(r, 6)) using (var b = new SolidBrush(Sx.InputBg)) g.FillPath(b, path);
-        using (var path = Sx.Round(r, 6)) using (var pen = new Pen(_hover ? Sx.ScrollbarThumbHover : Sx.BorderDark)) g.DrawPath(pen, path);
-        TextRenderer.DrawText(g, SelectedText, Sx.FontBody, new Rectangle(10, 0, Width - 34, Height), Sx.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        TextRenderer.DrawText(g, "\uE70D", Sx.IconFontSmall, new Rectangle(Width - 26, 0, 20, Height), Sx.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 6, state);
+        Color fill = Css.CssSkin.Color(classes, "background", Sx.InputBg, state);
+        using (var path = Sx.Round(r, radius)) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.ScrollbarThumbHover : Sx.BorderDark, state);
+        using (var path = Sx.Round(r, radius)) using (var pen = new Pen(border)) g.DrawPath(pen, path);
+        Color text = Css.CssSkin.Color(classes, "color", Sx.TextPrimary, state);
+        TextRenderer.DrawText(g, SelectedText, Sx.FontBody, new Rectangle(10, 0, Width - 34, Height), text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, "\uE70D", Sx.IconFontSmall, new Rectangle(Width - 26, 0, 20, Height), Css.CssSkin.Color(classes, "icon-color", Sx.TextMuted, state), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -479,7 +655,8 @@ public class ModernContextMenuStrip : ContextMenuStrip
     private void ApplyRoundedRegion()
     {
         if (!IsHandleCreated || Width < 24 || Height < 24) return;
-        using var path = Sx.Round(new Rectangle(0, 0, Width, Height), 12);
+        int radius = Css.CssSkin.Int(Css.CssDom.Menu, "border-radius", Math.Min(12, Sx.Radius + 5));
+        using var path = Sx.Round(new Rectangle(0, 0, Width, Height), radius);
         var old = Region;
         Region = new Region(path);
         old?.Dispose();
@@ -489,49 +666,70 @@ public class ModernContextMenuStrip : ContextMenuStrip
 public class ModernMenuRenderer : ToolStripProfessionalRenderer
 {
     public ModernMenuRenderer() : base(new ModernColorTable()) { RoundedEdges = false; }
-    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { using var b = new SolidBrush(Sx.CardDark); e.Graphics.FillRectangle(b, e.AffectedBounds); }
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+    {
+        Color back = Css.CssSkin.Color(Css.CssDom.Menu, "background", Sx.CardDark);
+        using var b = new SolidBrush(back);
+        e.Graphics.FillRectangle(b, e.AffectedBounds);
+    }
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var p = new Pen(Sx.BorderDark);
-        using var path = Sx.Round(new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 12);
+        int radius = Css.CssSkin.Int(Css.CssDom.Menu, "border-radius", Math.Min(12, Sx.Radius + 5));
+        using var p = new Pen(Css.CssSkin.Color(Css.CssDom.Menu, "border-color", Sx.BorderDark));
+        using var path = Sx.Round(new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), radius);
         e.Graphics.DrawPath(p, path);
     }
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         if (!e.Item.Selected || !e.Item.Enabled) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Sx.Round(new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2), 6);
-        using var b = new SolidBrush(Sx.SelectedItem);
+        int radius = Css.CssSkin.Int(Css.CssDom.MenuItem, "border-radius", 6, Css.CssState.Hover);
+        using var path = Sx.Round(new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2), radius);
+        using var b = new SolidBrush(Css.CssSkin.Color(Css.CssDom.MenuItem, "background", Sx.SelectedItem, Css.CssState.Hover));
         e.Graphics.FillPath(b, path);
     }
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? Sx.TextPrimary : Sx.TextMuted; base.OnRenderItemText(e); }
-    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Sx.TextMuted; base.OnRenderArrow(e); }
-    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { using var p = new Pen(Sx.BorderDark); int y = e.Item.Height / 2; e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y); }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        Color normal = Css.CssSkin.Color(Css.CssDom.MenuItem, "color", Sx.TextPrimary);
+        e.TextColor = e.Item.Enabled ? normal : Css.CssSkin.Color(Css.CssDom.MenuItem, "color", Sx.TextMuted, Css.CssState.Disabled);
+        base.OnRenderItemText(e);
+    }
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    {
+        e.ArrowColor = Css.CssSkin.Color(Css.CssDom.MenuItem, "icon-color", Sx.TextMuted);
+        base.OnRenderArrow(e);
+    }
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+    {
+        using var p = new Pen(Css.CssSkin.Color(Css.CssDom.Menu, "border-color", Sx.Divider));
+        int y = e.Item.Height / 2;
+        e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
+    }
     protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var b = new SolidBrush(Sx.Accent);
+        using var b = new SolidBrush(Css.CssSkin.Color(Css.CssDom.MenuItem, "color", Sx.Accent));
         e.Graphics.FillEllipse(b, e.ImageRectangle.X + 4, e.ImageRectangle.Y + 6, 8, 8);
     }
     private sealed class ModernColorTable : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground => Sx.CardDark;
-        public override Color ImageMarginGradientBegin => Sx.CardDark;
-        public override Color ImageMarginGradientMiddle => Sx.CardDark;
-        public override Color ImageMarginGradientEnd => Sx.CardDark;
-        public override Color MenuBorder => Sx.BorderDark;
+        public override Color ToolStripDropDownBackground => Css.CssSkin.Color(Css.CssDom.Menu, "background", Sx.CardDark);
+        public override Color ImageMarginGradientBegin => Css.CssSkin.Color(Css.CssDom.Menu, "background", Sx.CardDark);
+        public override Color ImageMarginGradientMiddle => Css.CssSkin.Color(Css.CssDom.Menu, "background", Sx.CardDark);
+        public override Color ImageMarginGradientEnd => Css.CssSkin.Color(Css.CssDom.Menu, "background", Sx.CardDark);
+        public override Color MenuBorder => Css.CssSkin.Color(Css.CssDom.Menu, "border-color", Sx.BorderDark);
         public override Color MenuItemBorder => Color.Transparent;
-        public override Color MenuItemSelected => Sx.SelectedItem;
-        public override Color MenuItemSelectedGradientBegin => Sx.SelectedItem;
-        public override Color MenuItemSelectedGradientEnd => Sx.SelectedItem;
-        public override Color MenuItemPressedGradientBegin => Sx.SelectedItem;
-        public override Color MenuItemPressedGradientEnd => Sx.SelectedItem;
-        public override Color SeparatorDark => Sx.BorderDark;
-        public override Color SeparatorLight => Sx.BorderDark;
-        public override Color CheckBackground => Sx.Accent;
-        public override Color CheckSelectedBackground => Sx.AccentHover;
-        public override Color CheckPressedBackground => Sx.AccentPress;
+        public override Color MenuItemSelected => Css.CssSkin.Color(Css.CssDom.MenuItem, "background", Sx.SelectedItem, Css.CssState.Hover);
+        public override Color MenuItemSelectedGradientBegin => MenuItemSelected;
+        public override Color MenuItemSelectedGradientEnd => MenuItemSelected;
+        public override Color MenuItemPressedGradientBegin => MenuItemSelected;
+        public override Color MenuItemPressedGradientEnd => MenuItemSelected;
+        public override Color SeparatorDark => Css.CssSkin.Color(Css.CssDom.Menu, "border-color", Sx.Divider);
+        public override Color SeparatorLight => SeparatorDark;
+        public override Color CheckBackground => Css.CssSkin.Color(Css.CssDom.MenuItem, "color", Sx.Accent);
+        public override Color CheckSelectedBackground => CheckBackground;
+        public override Color CheckPressedBackground => CheckBackground;
     }
 }
 
@@ -549,6 +747,7 @@ public class CustomScrollPanel : Panel, IMessageFilter
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         BackColor = Sx.BgDark;
         Content = new Panel { BackColor = Sx.BgDark, Location = Point.Empty, Width = 400, Height = 400 };
+        Css.CssStateBinder.Attach(this, Css.CssDom.Scrollbar);
         Controls.Add(Content);
         Content.ControlAdded += (s, e) => { Hook(e.Control!); Recalc(); };
         Content.ControlRemoved += (s, e) => Recalc();
@@ -634,7 +833,10 @@ public class CustomScrollPanel : Panel, IMessageFilter
         if (th.IsEmpty) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Sx.Round(th, BarW / 2);
-        using var b = new SolidBrush(_drag ? Sx.SliderThumb : Sx.SliderTrack);
+        // Полоса прокрутки берёт цвета из --scrollbar-*, а не из ползунков слайдера.
+        Color fill = Css.CssSkin.Color(Css.CssDom.ScrollbarThumb, "background",
+            _drag ? Sx.ScrollbarThumbHover : Sx.ScrollbarThumb, _drag ? Css.CssState.Active : Css.CssState.Hover);
+        using var b = new SolidBrush(fill);
         e.Graphics.FillPath(b, path);
     }
     protected override void Dispose(bool d)

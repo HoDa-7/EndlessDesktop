@@ -11,30 +11,27 @@ namespace EndlessDesktop.Css;
 /// </summary>
 public static class CssValidator
 {
-    /// Токены, которые интерфейс реально читает. Всё остальное — «неизвестный токен».
-    public static readonly HashSet<string> KnownTokens = new(StringComparer.OrdinalIgnoreCase)
+    /// Токены, которые интерфейс реально читает: единый реестр <see cref="ThemeTokens"/>.
+    /// Всё остальное — «неизвестный токен» с предупреждением линтера.
+    // Токены, которых нет в реестре ThemeTokens (z-shadow, z-menu, backdrop-tint и т.п.), намеренно
+    // не читаются: у приложения нет слоёв и тонирования. Линтер честно про них предупредит.
+    public static readonly HashSet<string> KnownTokens =
+        new(ThemeTokens.All.Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
+
+    /// Свойства, которые приложение читает через CssSkin (остальные CSS-свойства молча не влияют).
+    public static readonly HashSet<string> KnownProperties = new(StringComparer.OrdinalIgnoreCase)
     {
-        // базовые
-        "bg", "sidebar", "card", "input", "border", "text", "text-muted", "accent", "danger",
-        "hover", "selected", "radius", "plate-radius", "spacing", "title-font", "plate-height",
-        "window-border", "shadow", "opacity",
-        // этап 5: расширенный набор
-        "accent-text", "accent-hover", "accent-active", "focus-ring", "link",
-        "selection-bg", "selection-text", "disabled", "disabled-opacity",
-        "success", "warning", "error", "info",
-        "window-border-color", "divider", "shadow-color", "shadow-blur", "backdrop-blur",
-        "scrollbar-bg", "scrollbar-thumb", "scrollbar-thumb-hover",
-        "tooltip-bg", "tooltip-text", "badge-bg", "badge-text",
-        "progress-bg", "progress-fill", "slider-track", "slider-thumb",
-        "checkbox-bg", "checkbox-check", "tab-bg", "tab-active-bg", "menu-shadow",
-        "icon-color", "icon-color-hover",
-        "font-size-base", "font-size-small", "line-height", "letter-spacing",
-        "font-weight-bold", "spacing-dense", "spacing-loose",
-        // оформление/анимация
-        "transition-duration", "transition-easing", "backdrop-tint",
-        "z-shadow", "z-menu", "z-tooltip",
-        // служебные
-        "theme-name", "theme-version"
+        "background", "background-image", "border-color", "border-width", "border-radius",
+        "color", "font-family", "font-size", "font-weight", "font-style",
+        "outline-color", "outline-width", "padding", "margin", "gap",
+        "width", "height", "opacity", "content", "cursor",
+        "transition", "transition-duration", "transition-delay", "transition-timing-function",
+        "animation", "animation-name", "animation-duration", "animation-delay",
+        "animation-timing-function", "animation-iteration-count",
+        "transform", "filter",
+        // расширения приложения (не входят в стандарт CSS, но читаются отрисовкой)
+        "box-shadow-spread", "box-shadow-alpha", "selection-background", "selection-radius",
+        "color-widget", "icon-color", "scrollbar-width", "scrollbar-min-thumb"
     };
 
     /// Устаревшие токены: всё ещё работают, но тема получит предупреждение с заменой.
@@ -59,12 +56,13 @@ public static class CssValidator
     public const double ContrastUiComponent = 3.0;
 
     /// Полная проверка темы. Возвращает все диагностики (включая синтаксические).
-    public static List<CssDiagnostic> Validate(CssCompiledTheme theme)
+    /// Контекст @media влияет на контраст: проверяется то оформление, которое реально применится.
+    public static List<CssDiagnostic> Validate(CssCompiledTheme theme, CssMediaContext? media = null)
     {
         var list = new List<CssDiagnostic>(theme.Diagnostics);
         var pos = new CssPosition(theme.Source.Length > 0 ? theme.Source : "<theme>", 1, 1);
 
-        foreach (var name in theme.Variables.Keys)
+        foreach (var name in theme.AllVariableNames)
         {
             if (KnownTokens.Contains(name)) continue;
             if (DeprecatedTokens.TryGetValue(name, out var replacement))
@@ -75,21 +73,33 @@ public static class CssValidator
                     $"Неизвестный токен --{name}: интерфейс его не читает."));
         }
 
-        CheckContrast(theme, list, pos);
+        // Свойства, которые не читает отрисовка: раньше они молча игнорировались, и пользователь
+        // думал, что свойство работает. Теперь — предупреждение с позицией правила.
+        foreach (var rule in theme.Rules)
+            foreach (var decl in rule.Declarations)
+            {
+                if (decl.Property.StartsWith("--", StringComparison.Ordinal)) continue;
+                if (KnownProperties.Contains(decl.Property)) continue;
+                list.Add(new CssDiagnostic(CssSeverity.Warning, decl.Position,
+                    $"Свойство «{decl.Property}» приложение не читает — оно не повлияет на интерфейс."));
+            }
+
+        CheckContrast(theme, list, pos, media);
         return list;
     }
 
-    private static void CheckContrast(CssCompiledTheme theme, List<CssDiagnostic> list, CssPosition pos)
+    private static void CheckContrast(CssCompiledTheme theme, List<CssDiagnostic> list, CssPosition pos, CssMediaContext? media)
     {
-        var resolver = new CssValueResolver(theme.Variables, new List<CssDiagnostic>(), pos);
+        var variables = media is null ? theme.Variables : theme.EffectiveVariables(media);
+        var resolver = new CssValueResolver(variables, new List<CssDiagnostic>(), pos);
 
-        var text = Resolve(resolver, theme, "text", CssDefaults.Text);
-        var bg = Resolve(resolver, theme, "bg", CssDefaults.Bg);
-        var card = Resolve(resolver, theme, "card", CssDefaults.Card);
-        var sidebar = Resolve(resolver, theme, "sidebar", CssDefaults.Sidebar);
-        var accent = Resolve(resolver, theme, "accent", CssDefaults.Accent);
-        var accentText = Resolve(resolver, theme, "accent-text", CssDefaults.AccentText);
-        var muted = Resolve(resolver, theme, "text-muted", CssDefaults.TextMuted);
+        var text = Resolve(resolver, variables, "text", CssDefaults.Text);
+        var bg = Resolve(resolver, variables, "bg", CssDefaults.Bg);
+        var card = Resolve(resolver, variables, "card", CssDefaults.Card);
+        var sidebar = Resolve(resolver, variables, "sidebar", CssDefaults.Sidebar);
+        var accent = Resolve(resolver, variables, "accent", CssDefaults.Accent);
+        var accentText = Resolve(resolver, variables, "accent-text", CssDefaults.AccentText);
+        var muted = Resolve(resolver, variables, "text-muted", CssDefaults.TextMuted);
 
         WarnContrast(list, pos, "text ↔ bg", text, bg, ContrastAaNormal);
         WarnContrast(list, pos, "text ↔ card", text, card, ContrastAaNormal);
@@ -98,15 +108,15 @@ public static class CssValidator
         WarnContrast(list, pos, "accent ↔ bg (UI)", accent, bg, ContrastUiComponent);
         WarnContrast(list, pos, "accent-text ↔ accent", accentText, accent, ContrastAaNormal);
 
-        var error = Resolve(resolver, theme, "error", CssDefaults.Error);
+        var error = Resolve(resolver, variables, "error", CssDefaults.Error);
         WarnContrast(list, pos, "error ↔ card", error, card, ContrastUiComponent);
 
-        var tooltipText = Resolve(resolver, theme, "tooltip-text", CssDefaults.TooltipText);
-        var tooltipBg = Resolve(resolver, theme, "tooltip-bg", CssDefaults.TooltipBg);
+        var tooltipText = Resolve(resolver, variables, "tooltip-text", CssDefaults.TooltipText);
+        var tooltipBg = Resolve(resolver, variables, "tooltip-bg", CssDefaults.TooltipBg);
         WarnContrast(list, pos, "tooltip-text ↔ tooltip-bg", tooltipText, tooltipBg, ContrastAaNormal);
 
-        var badgeText = Resolve(resolver, theme, "badge-text", CssDefaults.BadgeText);
-        var badgeBg = Resolve(resolver, theme, "badge-bg", CssDefaults.BadgeBg);
+        var badgeText = Resolve(resolver, variables, "badge-text", CssDefaults.BadgeText);
+        var badgeBg = Resolve(resolver, variables, "badge-bg", CssDefaults.BadgeBg);
         WarnContrast(list, pos, "badge-text ↔ badge-bg", badgeText, badgeBg, ContrastAaNormal);
     }
 
@@ -119,9 +129,10 @@ public static class CssValidator
             $"Низкий контраст {pair}: {ratio:0.00}:1 (WCAG требует ≥ {minimum:0.0}:1)."));
     }
 
-    private static System.Drawing.Color Resolve(CssValueResolver resolver, CssCompiledTheme theme, string name, System.Drawing.Color fallback)
+    private static System.Drawing.Color Resolve(CssValueResolver resolver, IReadOnlyDictionary<string, string> variables,
+                                                string name, System.Drawing.Color fallback)
     {
-        if (!theme.Variables.TryGetValue(name, out var raw)) return fallback;
+        if (!variables.TryGetValue(name, out var raw)) return fallback;
         return resolver.TryColor(raw, out var c) ? c : fallback;
     }
 
@@ -211,4 +222,13 @@ public static class CssDefaults
     public const int BackdropBlur = 0;
     public const float DisabledOpacity = 0.5f;
     public const int TransitionDurationMs = 160;
+    public const string FontFamily = "Segoe UI";
+    public const string FontFamilyMono = "Consolas";
+    public const float FontSizeTitle = 15f;
+    public const float FontSizeSubheader = 10.5f;
+    public const int FontWeightNormal = 400;
+    public const int FontWeightSemibold = 600;
+    public const int TitleHeight = 32;
+    public const string TransitionEasing = "ease-out";
+    public const int AnimationSpeed = 6;
 }

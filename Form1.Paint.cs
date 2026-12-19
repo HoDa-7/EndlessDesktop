@@ -124,28 +124,54 @@ public partial class Form1
 
     private const int PanelCols = 4;
 
+    /// Палитра цветов рисования: тема может задать --paint-palette: #000, #fff, ...
+    /// (значения — обычные CSS-цвета), иначе используется встроенная палитра.
+    private static Color[] CurrentPalette()
+    {
+        string? raw = Css.CssSkin.TokenText("paint-palette");
+        if (string.IsNullOrWhiteSpace(raw)) return PaintPalette;
+        var list = new List<Color>();
+        var resolver = new Css.CssValueResolver(CssTheme.Current.RawVariables, new List<Css.CssDiagnostic>(),
+            new Css.CssPosition(CssTheme.Current.Source, 1, 1));
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (resolver.TryColor(part, out var c)) list.Add(c);
+        return list.Count > 0 ? list.ToArray() : PaintPalette;
+    }
+
     /// Раскладка панели. t — прогресс выезда (0 — спрятана за левым краем, 1 — на месте).
+    /// Размеры ячеек, отступы и высоты берутся из CSS-классов .paint-panel/.paint-tool/... (fallback — прежние числа).
     private Rectangle BuildPaintLayout(float t)
     {
         _paintItems.Clear();
 
-        const float baseHeight = 468f;
+        string panel = Css.CssDom.PaintPanel;
+        string toolCls = Css.CssDom.PaintTool;
+        string titleCls = "paint-title";
+        string colorCls = "paint-color";
+        string swatchCls = "paint-swatch";
+        string sliderCls = "paint-slider";
+        var palette = CurrentPalette();
+
+        float baseHeight = (float)Css.CssSkin.Number(panel, "height", 468f);
+        if (baseHeight < 100f) baseHeight = 468f;
         float sc = Math.Min(1f, (ClientSize.Height - 24f) / baseHeight);
         sc = Math.Max(0.62f, sc);
-        int cell = (int)Math.Round(34 * sc), gap = Math.Max(3, (int)Math.Round(6 * sc)), pad = Math.Max(8, (int)Math.Round(12 * sc));
+        int cell = Css.CssSkin.Int(toolCls, "width", (int)Math.Round(34 * sc));
+        int gap = Css.CssSkin.Int(panel, "gap", Math.Max(3, (int)Math.Round(6 * sc)));
+        int pad = Css.CssSkin.Int(panel, "padding", Math.Max(8, (int)Math.Round(12 * sc)));
 
         int width = pad * 2 + cell * PanelCols + gap * (PanelCols - 1);
-        int header = (int)Math.Round(22 * sc);
+        int header = Css.CssSkin.Int(titleCls, "height", (int)Math.Round(22 * sc));
         int toolRows = (ToolIcons.Length + PanelCols - 1) / PanelCols;
-        int colorBox = (int)Math.Round(44 * sc);
-        int swatch = cell - 4;
-        int swatchRows = (PaintPalette.Length + PanelCols - 1) / PanelCols;
-        int sliderH = (int)Math.Round(38 * sc);
+        int colorBox = Css.CssSkin.Int(colorCls, "width", (int)Math.Round(44 * sc));
+        int swatch = Css.CssSkin.Int(swatchCls, "width", cell - 4);
+        int swatchRows = (palette.Length + PanelCols - 1) / PanelCols;
+        int sliderH = Css.CssSkin.Int(sliderCls, "height", (int)Math.Round(38 * sc));
 
         int height = pad + header + toolRows * (cell + gap) + colorBox + gap * 2 + swatchRows * (swatch + gap) + sliderH + gap + cell + pad;
         int x = 16 - (int)Math.Round((1f - Ease.OutCubic(t)) * (width + 40));
         int y = Math.Max(8, (ClientSize.Height - height) / 2);
-        var panel = new Rectangle(x, y, width, height);
+        var panelRect = new Rectangle(x, y, width, height);
 
         int cy = y + pad + header;
         for (int i = 0; i < ToolIcons.Length; i++)
@@ -164,7 +190,7 @@ public partial class Form1
         _paintItems.Add(new PaintItem(new Rectangle(fillX, cy + (colorBox - cell) / 2, x + width - pad - fillX, cell), PaintItemKind.FillToggle, 0));
         cy += colorBox + gap * 2;
 
-        for (int i = 0; i < PaintPalette.Length; i++)
+        for (int i = 0; i < palette.Length; i++)
         {
             int col = i % PanelCols, row = i / PanelCols;
             _paintItems.Add(new PaintItem(new Rectangle(x + pad + col * (cell + gap) + 2, cy + row * (swatch + gap), swatch, swatch), PaintItemKind.Swatch, i));
@@ -180,102 +206,175 @@ public partial class Form1
             _paintItems.Add(new PaintItem(new Rectangle(x + pad + i * (aw + gap), cy, aw, cell),
                 i switch { 0 => PaintItemKind.Undo, 1 => PaintItemKind.Redo, 2 => PaintItemKind.Clear, _ => PaintItemKind.Exit }, 0));
 
-        return panel;
+        return panelRect;
     }
 
     private const float MinBrush = 1f, MaxBrush = 48f;
 
     private void DrawPaintLayer(Graphics g)
     {
-        float t = _anim.Step(_paintKey, _drawMode, _frameDt, 10f);
+        string panel = Css.CssDom.PaintPanel;
+        float speed = (float)Css.CssSkin.Number(panel, "animation-speed", 10.0);
+        float t = _anim.Step(_paintKey, _drawMode, _frameDt, Math.Max(1f, speed));
         if (t <= 0.003f && !_drawMode) return;
 
-        var panel = BuildPaintLayout(t);
+        var panelRect = BuildPaintLayout(t);
         float s = Math.Max(0.62f, Math.Min(1f, (ClientSize.Height - 24f) / 468f));
+        float opacity = Math.Clamp((float)Css.CssSkin.Number(panel, "opacity", 1.0), 0f, 1f);
 
-        DrawShadow(g, panel, 18, 16, (int)(130 * t));
-        _shadows.DrawPanel(g, panel, 18, Color.FromArgb((int)(238 * t), 24, 24, 30), Color.FromArgb((int)(60 * t), 255, 255, 255));
+        int radius = Css.CssSkin.Int(panel, "border-radius", 18);
+        int spread = Css.CssSkin.Int(panel, "box-shadow-spread", 16);
+        int shadowAlpha = Css.CssSkin.Int(panel, "box-shadow-alpha", 130);
+        DrawShadow(g, panelRect, radius, spread, (int)(shadowAlpha * t));
+
+        Color bg = Css.CssSkin.Color(panel, "background", Color.FromArgb(238, 24, 24, 30));
+        Color border = Css.CssSkin.Color(panel, "border-color", Color.FromArgb(60, 255, 255, 255));
+        bg = Color.FromArgb(Math.Clamp((int)(bg.A * t * opacity), 0, 255), bg);
+        border = Color.FromArgb(Math.Clamp((int)(border.A * t * opacity), 0, 255), border);
+        _shadows.DrawPanel(g, panelRect, radius, bg, border);
 
         // Заголовок: название текущего инструмента.
-        using (var tb = new SolidBrush(Color.FromArgb((int)(220 * t), Sx.TextPrimary)))
-            g.DrawString(ToolName(CurrentTool), UiFont(Math.Max(9f, 12f * s), FontStyle.Bold), tb,
-                new RectangleF(panel.X + 14, panel.Y + 8 * s, panel.Width - 28, 22 * s), FmtLeft);
+        const string titleCls = "paint-title";
+        Color titleColor = Css.CssSkin.Color(titleCls, "color", Color.FromArgb(220, Sx.TextPrimary));
+        titleColor = Color.FromArgb(Math.Clamp((int)(titleColor.A * t), 0, 255), titleColor);
+        float titleSize = (float)Css.CssSkin.Number(titleCls, "font-size", Math.Max(9f, 12f * s));
+        int titleWeight = Css.CssSkin.Int(titleCls, "font-weight", 700);
+        using (var tb = new SolidBrush(titleColor))
+            g.DrawString(ToolName(CurrentTool), UiFont(titleSize, titleWeight >= 600 ? FontStyle.Bold : FontStyle.Regular), tb,
+                new RectangleF(panelRect.X + 14, panelRect.Y + 8 * s, panelRect.Width - 28, 22 * s), FmtLeft);
 
         for (int i = 0; i < _paintItems.Count; i++) DrawPaintItem(g, _paintItems[i], i, t, s);
 
-        if (_drawMode && !panel.Contains(_cursorPos) && _drag != DragMode.Pan) DrawToolCursor(g);
+        if (_drawMode && !panelRect.Contains(_cursorPos) && _drag != DragMode.Pan) DrawToolCursor(g);
     }
 
     private void DrawPaintItem(Graphics g, PaintItem it, int idx, float t, float s)
     {
         bool over = _paintHover == idx;
-        float h = _anim.Step((_paintKey, idx), over, _frameDt, 22f);
+        string toolCls = Css.CssDom.PaintTool;
+        float animSpeed = (float)Css.CssSkin.Number(toolCls, "animation-speed", 22.0);
+        float h = _anim.Step((_paintKey, idx), over, _frameDt, Math.Max(1f, animSpeed));
         int a(int v) => Math.Clamp((int)(v * t), 0, 255);
+        var progress = (over ? Css.CssState.Hover : Css.CssState.None);
+        float opacity = Math.Clamp((float)Css.CssSkin.Number(toolCls, "opacity", 1.0), 0f, 1f);
+        int A(Color c, int fallbackAlpha = 255)
+        {
+            int baseA = c.A == 255 && fallbackAlpha < 255 ? fallbackAlpha : c.A;
+            return Math.Clamp((int)(baseA * t * opacity), 0, 255);
+        }
 
         switch (it.Kind)
         {
             case PaintItemKind.Tool:
             {
                 bool active = CurrentTool == (PaintTool)it.Index;
-                using (var br = new SolidBrush(active ? Color.FromArgb(a(215), Sx.Accent) : Color.FromArgb(a((int)(16 + 56 * h)), 255, 255, 255)))
-                    ModKit.FillRound(g, br, it.R, it.R.Width * 0.28f);
-                UiIcons.Draw(g, ToolIcons[it.Index], it.R, Color.FromArgb(a(240), 255, 255, 255));
+                var state = progress | (active ? Css.CssState.Checked : Css.CssState.None);
+                float radius = (float)Css.CssSkin.Number(toolCls, "border-radius", it.R.Width * 0.28f, state);
+                Color baseBg = active ? Sx.Accent : Color.FromArgb((int)(16 + 56 * h), 255, 255, 255);
+                Color fill = Css.CssSkin.Color(toolCls, "background", baseBg, state);
+                // Если тема не задала фон — сохраняем плавное проявление по h/t.
+                bool themed = Css.CssSkin.Has(toolCls, "background", state);
+                using (var br = new SolidBrush(themed ? Color.FromArgb(A(fill), fill) : Color.FromArgb(a(active ? 215 : (int)(16 + 56 * h)), fill)))
+                    ModKit.FillRound(g, br, it.R, radius);
+                Color iconColor = Css.CssSkin.Color(toolCls, "color", Color.FromArgb(240, 255, 255, 255), state);
+                Color border = Css.CssSkin.Color(toolCls, "border-color", Color.Transparent, state);
+                float bw = (float)Css.CssSkin.Number(toolCls, "border-width", 0.0, state);
+                if (bw > 0 && border.A > 0)
+                {
+                    using var bp = new Pen(Color.FromArgb(A(border), border), bw);
+                    ModKit.DrawRound(g, bp, it.R, radius);
+                }
+                UiIcons.Draw(g, ToolIcons[it.Index], it.R, Color.FromArgb(themed ? A(iconColor, 240) : a(240), iconColor));
+                if (Css.CssSkin.Text(toolCls, "content", state) is { Length: > 0 } label)
+                {
+                    using var lb = new SolidBrush(Color.FromArgb(A(iconColor, 240), iconColor));
+                    g.DrawString(label, UiFont(Math.Max(7f, it.R.Height * 0.35f)), lb, it.R, FmtCenter);
+                }
                 break;
             }
 
             case PaintItemKind.Swatch:
             {
-                var c = PaintPalette[it.Index];
+                var palette = CurrentPalette();
+                var c = palette[Math.Clamp(it.Index, 0, palette.Length - 1)];
                 bool selected = c.ToArgb() == (PrimaryColor.ToArgb() | unchecked((int)0xFF000000));
+                string swCls = "paint-swatch";
+                var state = progress | (selected ? Css.CssState.Checked : Css.CssState.None);
                 float grow = 1f + 0.12f * h;
                 var rr = RectangleF.Inflate(it.R, it.R.Width * (grow - 1f) / 2f, it.R.Height * (grow - 1f) / 2f);
-                using (var br = new SolidBrush(Color.FromArgb(a(255), c))) ModKit.FillRound(g, br, rr, rr.Width * 0.28f);
-                using (var pen = new Pen(Color.FromArgb(a(selected ? 255 : 70), 255, 255, 255), selected ? 2.2f : 1f))
-                    ModKit.DrawRound(g, pen, rr, rr.Width * 0.28f);
+                float radius = (float)Css.CssSkin.Number(swCls, "border-radius", rr.Width * 0.28f, state);
+                using (var br = new SolidBrush(Color.FromArgb(a(255), c))) ModKit.FillRound(g, br, rr, radius);
+                Color borderColor = Css.CssSkin.Color(swCls, "border-color", Color.FromArgb(selected ? 255 : 70, 255, 255, 255), state);
+                float borderW = (float)Css.CssSkin.Number(swCls, "border-width", selected ? 2.2f : 1f, state);
+                using (var pen = new Pen(Color.FromArgb(a(selected ? 255 : 70), borderColor), borderW))
+                    ModKit.DrawRound(g, pen, rr, radius);
                 break;
             }
 
             case PaintItemKind.Secondary:
             case PaintItemKind.Primary:
             {
+                string colCls = it.Kind == PaintItemKind.Primary ? "paint-color paint-color-primary" : "paint-color paint-color-secondary";
                 var c = it.Kind == PaintItemKind.Primary ? PrimaryColor : SecondaryColor;
                 float grow = 1f + 0.06f * h;
                 var rr = RectangleF.Inflate(it.R, it.R.Width * (grow - 1f) / 2f, it.R.Height * (grow - 1f) / 2f);
-                using (var br = new SolidBrush(Color.FromArgb(a(c.A), c.R, c.G, c.B))) ModKit.FillRound(g, br, rr, rr.Width * 0.24f);
-                using (var pen = new Pen(Color.FromArgb(a(it.Kind == PaintItemKind.Primary ? 230 : 120), 255, 255, 255), 1.6f))
-                    ModKit.DrawRound(g, pen, rr, rr.Width * 0.24f);
+                float radius = (float)Css.CssSkin.Number(colCls, "border-radius", rr.Width * 0.24f, progress);
+                using (var br = new SolidBrush(Color.FromArgb(a(c.A), c.R, c.G, c.B))) ModKit.FillRound(g, br, rr, radius);
+                Color borderColor = Css.CssSkin.Color(colCls, "border-color", Color.FromArgb(it.Kind == PaintItemKind.Primary ? 230 : 120, 255, 255, 255), progress);
+                float borderW = (float)Css.CssSkin.Number(colCls, "border-width", 1.6f, progress);
+                using (var pen = new Pen(Color.FromArgb(a(it.Kind == PaintItemKind.Primary ? 230 : 120), borderColor), borderW))
+                    ModKit.DrawRound(g, pen, rr, radius);
                 break;
             }
 
             case PaintItemKind.FillToggle:
             {
+                const string toggleCls = "paint-toggle";
                 bool on = _settings.DrawingFill;
-                using (var br = new SolidBrush(on ? Color.FromArgb(a(215), Sx.Accent) : Color.FromArgb(a((int)(16 + 56 * h)), 255, 255, 255)))
-                    ModKit.FillRound(g, br, it.R, it.R.Height * 0.3f);
+                var state = progress | (on ? Css.CssState.Checked : Css.CssState.None);
+                float radius = (float)Css.CssSkin.Number(toggleCls, "border-radius", it.R.Height * 0.3f, state);
+                Color fill = Css.CssSkin.Color(toggleCls, "background", on ? Sx.Accent : Color.FromArgb((int)(16 + 56 * h), 255, 255, 255), state);
+                bool themed = Css.CssSkin.Has(toggleCls, "background", state);
+                using (var br = new SolidBrush(themed ? Color.FromArgb(A(fill), fill) : Color.FromArgb(a(on ? 215 : (int)(16 + 56 * h)), fill)))
+                    ModKit.FillRound(g, br, it.R, radius);
                 var iconRect = new RectangleF(it.R.X + 2, it.R.Y, it.R.Height, it.R.Height);
-                UiIcons.Draw(g, UiIcon.Fill, iconRect, Color.FromArgb(a(240), 255, 255, 255));
-                using var tb = new SolidBrush(Color.FromArgb(a(235), 255, 255, 255));
-                g.DrawString(on ? Lang.Tr("Заливка", "Filled") : Lang.Tr("Контур", "Outline"), UiFont(Math.Max(8f, 11f * s)), tb,
+                Color toggleFg = Css.CssSkin.Color(toggleCls, "color", Color.FromArgb(240, 255, 255, 255), state);
+                UiIcons.Draw(g, UiIcon.Fill, iconRect, Color.FromArgb(A(toggleFg, 240), toggleFg));
+                using var tb = new SolidBrush(Color.FromArgb(A(toggleFg, 235), toggleFg));
+                string defaultToggleText = on ? Lang.Tr("Заливка", "Filled") : Lang.Tr("Контур", "Outline");
+                string toggleText = Css.CssSkin.Content(toggleCls, state) is { Length: > 0 } custom ? custom : defaultToggleText;
+                g.DrawString(toggleText, UiFont((float)Css.CssSkin.Number(toggleCls, "font-size", Math.Max(8f, 11f * s))), tb,
                     new RectangleF(it.R.X + it.R.Height, it.R.Y, it.R.Width - it.R.Height - 2, it.R.Height), FmtLeft);
                 break;
             }
 
             case PaintItemKind.Slider:
             {
+                const string sliderCls = "paint-slider";
                 float v = Math.Clamp((_settings.DrawingThickness - MinBrush) / (MaxBrush - MinBrush), 0f, 1f);
                 float trackY = it.R.Y + it.R.Height * 0.68f;
                 float x0 = it.R.X + 6, x1 = it.R.Right - 6;
-                using (var tr = new Pen(Color.FromArgb(a(70), 255, 255, 255), 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                float trackW = (float)Css.CssSkin.Number(sliderCls, "border-width", 4.0);
+                Color trackColor = Css.CssSkin.Color(sliderCls, "border-color", Color.FromArgb(70, 255, 255, 255), progress);
+                using (var tr = new Pen(Color.FromArgb(a(70), trackColor), trackW) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawLine(tr, x0, trackY, x1, trackY);
                 float hx = x0 + (x1 - x0) * v;
-                using (var fill = new Pen(Color.FromArgb(a(230), Sx.Accent), 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                Color fillColor = Css.CssSkin.Color(sliderCls, "background", Color.FromArgb(230, Sx.Accent), progress);
+                using (var fill = new Pen(Color.FromArgb(a(230), fillColor), trackW) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawLine(fill, x0, trackY, hx, trackY);
                 float hr = 8f + 2f * h;
-                using (var kb = new SolidBrush(Color.FromArgb(a(255), 255, 255, 255))) g.FillEllipse(kb, hx - hr, trackY - hr, hr * 2, hr * 2);
+                Color thumbColor = Css.CssSkin.Color("paint-slider paint-slider-thumb", "color", Color.FromArgb(255, 255, 255, 255), progress);
+                using (var kb = new SolidBrush(Color.FromArgb(a(255), thumbColor))) g.FillEllipse(kb, hx - hr, trackY - hr, hr * 2, hr * 2);
 
-                using var tb = new SolidBrush(Color.FromArgb(a(225), 255, 255, 255));
-                g.DrawString(Lang.Tr("Размер", "Size") + ": " + _settings.DrawingThickness.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " px",
-                    UiFont(Math.Max(8f, 11f * s)), tb, new RectangleF(it.R.X, it.R.Y, it.R.Width, it.R.Height * 0.5f), FmtLeft);
+                Color textColor = Css.CssSkin.Color(sliderCls, "color", Color.FromArgb(225, 255, 255, 255), progress);
+                using var tb = new SolidBrush(Color.FromArgb(a(225), textColor));
+                string caption = Css.CssSkin.Content(sliderCls, progress);
+                if (caption.Length == 0) caption = Lang.Tr("Размер", "Size");
+                if (caption.Contains("{value}", StringComparison.OrdinalIgnoreCase))
+                    caption = caption.Replace("{value}", _settings.DrawingThickness.ToString("0", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+                g.DrawString(caption + ": " + _settings.DrawingThickness.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " px",
+                    UiFont((float)Css.CssSkin.Number(sliderCls, "font-size", Math.Max(8f, 11f * s))), tb,
+                    new RectangleF(it.R.X, it.R.Y, it.R.Width, it.R.Height * 0.5f), FmtLeft);
                 break;
             }
 
@@ -283,12 +382,25 @@ public partial class Form1
             {
                 bool enabled = it.Kind switch { PaintItemKind.Undo => _undo.Count > 0, PaintItemKind.Redo => _redo.Count > 0, PaintItemKind.Clear => _settings.Strokes.Count > 0, _ => true };
                 bool danger = it.Kind is PaintItemKind.Clear or PaintItemKind.Exit;
+                string kindCls = it.Kind switch
+                {
+                    PaintItemKind.Undo => "paint-action paint-action-undo",
+                    PaintItemKind.Redo => "paint-action paint-action-redo",
+                    PaintItemKind.Clear => "paint-action paint-action-clear",
+                    _ => "paint-action paint-action-exit"
+                };
+                var state = progress | (enabled ? Css.CssState.None : Css.CssState.Disabled);
                 float alpha = enabled ? 1f : 0.35f;
                 var baseC = danger ? Color.FromArgb(214, 70, 70) : Color.White;
-                using (var br = new SolidBrush(Color.FromArgb(a((int)((16 + (danger ? 34 : 50) * h + (danger ? 20 : 0)) * alpha)), baseC)))
-                    ModKit.FillRound(g, br, it.R, it.R.Height * 0.28f);
+                float radius = (float)Css.CssSkin.Number(kindCls, "border-radius", it.R.Height * 0.28f, state);
+                Color fill = Css.CssSkin.Color(kindCls, "background", baseC, state);
+                bool themed = Css.CssSkin.Has(kindCls, "background", state);
+                int fallbackAlpha = (int)((16 + (danger ? 34 : 50) * h + (danger ? 20 : 0)) * alpha);
+                using (var br = new SolidBrush(themed ? Color.FromArgb(A(fill), fill) : Color.FromArgb(a(fallbackAlpha), fill)))
+                    ModKit.FillRound(g, br, it.R, radius);
                 var icon = it.Kind switch { PaintItemKind.Undo => UiIcon.Undo, PaintItemKind.Redo => UiIcon.Redo, PaintItemKind.Clear => UiIcon.Trash, _ => UiIcon.Close };
-                UiIcons.Draw(g, icon, it.R, Color.FromArgb(a((int)(240 * alpha)), 255, 255, 255));
+                Color iconColor = Css.CssSkin.Color(kindCls, "color", Color.FromArgb(240, 255, 255, 255), state);
+                UiIcons.Draw(g, icon, it.R, Color.FromArgb(themed ? A(iconColor, 240) : a((int)(240 * alpha)), iconColor));
                 break;
             }
         }
@@ -340,9 +452,13 @@ public partial class Form1
                 break;
 
             case PaintItemKind.Swatch:
-                if (e.Button == MouseButtons.Right) _settings.DrawingFillColorArgb = PaintPalette[it.Index].ToArgb();
-                else _settings.DrawingColorArgb = PaintPalette[it.Index].ToArgb();
+            {
+                var palette = CurrentPalette();
+                var chosen = palette[Math.Clamp(it.Index, 0, palette.Length - 1)];
+                if (e.Button == MouseButtons.Right) _settings.DrawingFillColorArgb = chosen.ToArgb();
+                else _settings.DrawingColorArgb = chosen.ToArgb();
                 break;
+            }
 
             case PaintItemKind.Primary:
             case PaintItemKind.Secondary:
@@ -746,13 +862,13 @@ public partial class Form1
             if (!it.R.Contains(screen)) continue;
             return it.Kind switch
             {
-                PaintItemKind.Swatch => (Color?)PaintPalette[it.Index],
+                PaintItemKind.Swatch => (Color?)CurrentPalette()[Math.Clamp(it.Index, 0, CurrentPalette().Length - 1)],
                 PaintItemKind.Primary => PrimaryColor,
                 PaintItemKind.Secondary => SecondaryColor,
-                _ => Color.FromArgb(24, 24, 30)
+                _ => Css.CssSkin.Color(Css.CssDom.PaintPanel, "background", Color.FromArgb(238, 24, 24, 30))
             };
         }
-        return Color.FromArgb(24, 24, 30);
+        return Css.CssSkin.Color(Css.CssDom.PaintPanel, "background", Color.FromArgb(238, 24, 24, 30));
     }
 
     private Color? PickFromWindows(PointF world)
@@ -766,11 +882,11 @@ public partial class Form1
         // Цвет реальных кнопок/плашки, а не «усреднённый» — тот же, что видно на экране.
         return part switch
         {
-            EntryPart.Close => Color.FromArgb(214, 70, 70),
-            EntryPart.Pin => entry.IsPinned ? Sx.Accent : Color.FromArgb(58, 58, 66),
-            EntryPart.Open => Color.FromArgb(58, 58, 66),
-            EntryPart.Plate => Color.FromArgb(34, 34, 40),
-            _ => Color.FromArgb(50, 50, 58)
+            EntryPart.Close => Css.CssSkin.Color(Css.CssDom.WindowButton + " " + Css.CssDom.WindowButtonClose, "background", Color.FromArgb(214, 70, 70)),
+            EntryPart.Pin => entry.IsPinned ? Css.CssSkin.Color(Css.CssDom.WindowButtonPin, "background", Sx.Accent) : Css.CssSkin.Color(Css.CssDom.WindowButtonPin, "background", Color.FromArgb(58, 58, 66)),
+            EntryPart.Open => Css.CssSkin.Color(Css.CssDom.WindowButtonOpen, "background", Color.FromArgb(58, 58, 66)),
+            EntryPart.Plate => Css.CssSkin.Color(Css.CssDom.Window + " " + Css.CssDom.WindowTitlebar, "background", Color.FromArgb(34, 34, 40)),
+            _ => Css.CssSkin.Color(Css.CssDom.Window + " " + Css.CssDom.WindowFrame, "border-color", Color.FromArgb(50, 50, 58))
         };
     }
 

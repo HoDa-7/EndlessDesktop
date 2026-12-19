@@ -142,14 +142,21 @@ public sealed class MessageDialog : Form
         DialogHelpers.EnableFadeIn(this);
     }
 
-    private static (Color Accent, UiIcon Icon) Glyph(DialogService.Kind kind) => kind switch
+    private static (Color Accent, UiIcon Icon) Glyph(DialogService.Kind kind)
     {
-        DialogService.Kind.Success => (Color.FromArgb(86, 200, 120), UiIcon.Check),
-        DialogService.Kind.Warning => (Color.FromArgb(235, 180, 70), UiIcon.Pin),
-        DialogService.Kind.Error => (Color.FromArgb(220, 80, 80), UiIcon.Close),
-        DialogService.Kind.Question => (Sx.Accent, UiIcon.Expand),
-        _ => (Sx.Accent, UiIcon.Open)
-    };
+        // Цвет иконки — из токена темы (--success/--warning/--error), а не зашитое значение.
+        static Color Themed(string semantic, Color fallback)
+            => Css.CssSkin.Color("dialog-icon " + semantic, "color", fallback, tag: "span");
+
+        return kind switch
+        {
+            DialogService.Kind.Success => (Themed("icon-success", Sx.Success), UiIcon.Check),
+            DialogService.Kind.Warning => (Themed("icon-warning", Sx.WarningColor), UiIcon.Pin),
+            DialogService.Kind.Error => (Themed("icon-error", Sx.ErrorColor), UiIcon.Close),
+            DialogService.Kind.Question => (Sx.Accent, UiIcon.Expand),
+            _ => (Sx.Accent, UiIcon.Open)
+        };
+    }
 
     private static void DrawGlyph(Graphics g, DialogService.Kind kind, Rectangle r, Color accent)
     {

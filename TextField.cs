@@ -38,6 +38,7 @@ public sealed class TextField : Panel
         _box.GotFocus += (s, e) => { _focused = true; Invalidate(); };
         _box.LostFocus += (s, e) => { _focused = false; Invalidate(); };
         Controls.Add(_box);
+        Css.CssStateBinder.Attach(this, Css.CssDom.TextInput + " " + Css.CssDom.TextField);
 
         Height = 32;
         Width = 220;
@@ -68,9 +69,14 @@ public sealed class TextField : Panel
         base.OnPaint(e);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        var state = Css.CssStateBinder.StateOf(this);
+        string classes = Css.CssStateBinder.ClassesOf(this);
+        int radius = Css.CssSkin.Int(classes, "border-radius", 6, state, "input");
         using var path = new GraphicsPath();
-        DrawHelper.RoundRectInto(path, new Rectangle(0, 0, Width - 1, Height - 1), 6);
-        using var pen = new Pen(_focused ? Sx.Accent : Sx.BorderDark, _focused ? 1.6f : 1f);
+        DrawHelper.RoundRectInto(path, new Rectangle(0, 0, Width - 1, Height - 1), radius);
+        Color border = Css.CssSkin.Color(classes, "border-color", _focused ? Sx.Accent : Sx.BorderDark,
+            _focused ? state | Css.CssState.Focus : state, "input");
+        using var pen = new Pen(border, _focused ? 1.6f : 1f);
         g.DrawPath(pen, path);
     }
 }
