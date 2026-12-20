@@ -35,6 +35,8 @@ public static class DialogService
         try
         {
             using var dlg = new MessageDialog(kind, title ?? "", text ?? "", okText ?? Lang.Get("Ok"), cancelText);
+            // Поверх всего: диалог не должен прятаться за холстом/другими окнами (зависит только от владельца).
+            dlg.TopMost = true;
             if (owner is Form { IsDisposed: false } f && !f.Visible) owner = null;
 
             var result = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();

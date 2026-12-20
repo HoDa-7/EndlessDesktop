@@ -401,7 +401,8 @@ public class SettingsForm : Form
         c1.Controls.Add(new Label { Text = Lang.Get("WallFolder"), ForeColor = Sx.TextPrimary, BackColor = Sx.CardDark, Location = new Point(16, 16), AutoSize = true, MaximumSize = new Size(340, 0) });
         var browse = Btn("...", 44, () =>
         {
-            using var d = new FolderBrowserDialog();
+            // Кастомный диалог (TopMost, без системных хуков): не прячется за холстом и другими окнами.
+            using var d = new FolderPickerDialog(_draft.WallpaperFolder, this);
             if (d.ShowDialog(this) != DialogResult.OK) return;
             _draft.WallpaperFolder = d.SelectedPath;
             Reload(); Preview();

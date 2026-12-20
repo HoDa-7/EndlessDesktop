@@ -39,7 +39,21 @@ public static class Lang
         ["Ok"] = ("ОК", "OK"),
         ["Yes"] = ("Да", "Yes"),
         ["No"] = ("Нет", "No"),
-        ["Cancel"] = ("Отмена", "Cancel")
+        ["Cancel"] = ("Отмена", "Cancel"),
+        ["ChooseFolder"] = ("Выбрать", "Select"),
+        ["ChooseFolderTitle"] = ("Выбор папки", "Select Folder"),
+        ["NewFolder"] = ("Новая папка", "New folder"),
+        ["NewFolderName"] = ("Имя новой папки", "New folder name"),
+        ["FolderEmpty"] = ("В этой папке пока нет папок", "No folders here yet"),
+        ["Drives"] = ("Диски", "Drives"),
+        ["Folders"] = ("Папки", "Folders"),
+        ["Browse"] = ("Обзор", "Browse"),
+        ["FilesCount"] = ("Файлов: {0}", "Files: {0}"),
+        ["FolderExists"] = ("Папка «{0}» уже существует", "Folder «{0}» already exists"),
+        ["FolderInvalidName"] = ("Недопустимые символы в имени папки", "Invalid characters in folder name"),
+        ["FolderNotLoaded"] = ("Папка не найдена", "Folder not found"),
+        ["WallpaperFolderPrompt"] = ("Выберите папку с обоями", "Choose a wallpaper folder"),
+        ["WallpaperFolderSet"] = ("Папка обоев выбрана", "Wallpaper folder set")
     };
 
     /// Раньше при отсутствии ключа каждый вызов создавал новый словарь En() (сотни записей) —
@@ -50,6 +64,13 @@ public static class Lang
         if (Buttons.TryGetValue(key, out var b)) return CurrentCode is "ru" or "uk" ? b.Ru : b.En;
         _enFallback ??= En();
         return _enFallback.TryGetValue(key, out var fb) ? fb : key;
+    }
+
+    /// Тот же поиск, но с подстановкой аргументов ({0}, {1}, …) в найденную строку.
+    public static string Get(string key, params object[] args)
+    {
+        string s = Get(key);
+        return args.Length == 0 ? s : string.Format(s, args);
     }
 
     /// Короткий перевод для новых строк: русский/украинский → ru, остальные языки → en.

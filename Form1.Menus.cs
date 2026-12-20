@@ -165,11 +165,27 @@ public partial class Form1
         menu.Items.Add(MenuItem(Lang.Tr("Обновления модов", "Mod updates"), async () => await CheckModUpdatesAsync()));
         menu.Items.Add(MenuItem(Lang.Tr("Папка модов", "Mods folder"), () => { try { Process.Start("explorer.exe", ModCatalog.Folder); } catch { } }));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(MenuItem(Lang.Get("DrawMode") + "  (Ctrl+D)", () => SetDrawMode(!_drawMode)));
+        menu.Items.Add(MenuItem(Lang.Get("DrawMode") + " (Ctrl+D)", () => SetDrawMode(!_drawMode)));
         menu.Items.Add(MenuItem(Lang.Get("ZoomFit"), ZoomToFit));
         menu.Items.Add(MenuItem(Lang.Get("SearchPalette"), ShowCommandPalette));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(MenuItem(Lang.Tr("Выбрать папку обоев", "Choose wallpaper folder"), ChooseWallpaperFolder));
         menu.Items.Add(MenuItem(Lang.Get("Settings"), ShowSettings));
+    }
+
+    /// Выбор папки обоев из контекстного меню холста: кастомный диалог (TopMost, без системных
+    /// хуков — не зависит от того, поверх или под чем он вызван), затем перезагрузка обоев.
+    private void ChooseWallpaperFolder()
+    {
+        string? start = null;
+        try { if (Directory.Exists(_settings.WallpaperFolder)) start = _settings.WallpaperFolder; } catch { }
+        using var dlg = new FolderPickerDialog(start, this);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        _settings.WallpaperFolder = dlg.SelectedPath;
+        ScheduleSave();
+        _wallpaperSig = "";
+        _ = RebuildWallpaperAsync();
+        Invalidate();
     }
 
     private ToolStripMenuItem BuildAddWidgetMenu(Point at)

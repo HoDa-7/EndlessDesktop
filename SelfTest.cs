@@ -161,6 +161,8 @@ internal static class SelfTest
         Check("MessageDialog(Info)", () => new MessageDialog(DialogService.Kind.Info, "Заголовок", "Текст сообщения.", "ОК", null));
         Check("MessageDialog(Confirm)", () => new MessageDialog(DialogService.Kind.Warning, "Вопрос", "Продолжить?", "Да", "Нет"));
         Check("MessageDialog(Error)", () => new MessageDialog(DialogService.Kind.Error, "Ошибка", new string('X', 400), "ОК", null));
+        Check("FolderPickerDialog", () => new FolderPickerDialog(null, null));
+        Check("TextInputDialog", () => new TextInputDialog(null, "Заголовок", "ОК", ""));
 
         // CSS-темы сообщества: проверяем, что встроенный пример разбирается и значения реально применяются.
         try
