@@ -36,7 +36,10 @@ public sealed class CssElement
     public Dictionary<string, string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public CssState State { get; set; }
     /// Индекс среди однотипных соседей (для :nth-child), с 1.
-    public int SiblingIndex { get; set; } = 1;
+    /// 0 = неизвестно (соседи не смоделированы) — тогда :first-child/:nth-child не срабатывают честно.
+    public int SiblingIndex { get; set; }
+    /// Всего однотипных соседей (для :last-child). 0 = неизвестно — :last-child не срабатывает.
+    public int SiblingCount { get; set; }
     public CssElement? Parent { get; set; }
 
     public CssElement With(params string[] classes)
@@ -204,7 +207,7 @@ public sealed class CssStyleEngine
                 "open" => element.State.HasFlag(CssState.Open),
                 "root" => element.Parent is null,
                 "first-child" => element.SiblingIndex == 1,
-                "last-child" => false,
+                "last-child" => element.SiblingCount > 0 && element.SiblingIndex >= element.SiblingCount,
                 "nth-child" => MatchesNth(element.SiblingIndex, arg),
                 _ => false
             };

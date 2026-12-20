@@ -547,6 +547,45 @@ internal static class SelfTest
         Check("dom: nth-child(3) matches only 3", EndlessDesktop.Css.CssStyleEngine.MatchesNth(3, "3")
                                                   && !EndlessDesktop.Css.CssStyleEngine.MatchesNth(4, "3"));
 
+        // Структурные псевдоклассы end-to-end: движок сопоставляет :first-child/:last-child по
+        // SiblingIndex/SiblingCount элемента; при неизвестных соседях (0) — не срабатывает.
+        var structTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "struct.css" };
+        new EndlessDesktop.Css.CssThemeLoader().LoadText("""
+            .item:first-child { font-weight: bold; }
+            .item:last-child { opacity: 0.5; }
+            .item:nth-child(2n) { background: #ff0000; }
+            """, "struct.css", structTheme);
+        var structEngine = new EndlessDesktop.Css.CssStyleEngine(structTheme);
+
+        var first = new EndlessDesktop.Css.CssElement("div").With("item"); first.SiblingIndex = 1; first.SiblingCount = 3;
+        var second = new EndlessDesktop.Css.CssElement("div").With("item"); second.SiblingIndex = 2; second.SiblingCount = 3;
+        var last = new EndlessDesktop.Css.CssElement("div").With("item"); last.SiblingIndex = 3; last.SiblingCount = 3;
+
+        Check("dom: :first-child matches first sibling", structEngine.Compute(first)["font-weight"] == "bold",
+            "got " + structEngine.Compute(first)["font-weight"]);
+        Check("dom: :first-child skips others", structEngine.Compute(second)["font-weight"] == null);
+        Check("dom: :nth-child(2n) matches even sibling", structEngine.Compute(second)["background"] == "#ff0000",
+            "got " + structEngine.Compute(second)["background"]);
+        Check("dom: :last-child matches last sibling", structEngine.Compute(last)["opacity"] == "0.5",
+            "got " + structEngine.Compute(last)["opacity"]);
+        Check("dom: :last-child skips non-last", structEngine.Compute(second)["opacity"] == null);
+
+        var unknown = new EndlessDesktop.Css.CssElement("div").With("item");
+        Check("dom: structural pseudo-classes do not fire on unknown neighbors",
+            structEngine.Compute(unknown)["font-weight"] == null && structEngine.Compute(unknown)["opacity"] == null);
+
+        // Линтер комбинаторов: .card .title -> предупреждение, применён самый правый селектор.
+        var combDiags = new List<EndlessDesktop.Css.CssDiagnostic>();
+        var combSel = EndlessDesktop.Css.CssSelectorParser.ParseList(".card .title, .panel > .row",
+            new EndlessDesktop.Css.CssPosition("lint.css", 1, 1), combDiags);
+        Check("css: combinator warns instead of silently matching",
+            combDiags.Count == 2 && combDiags.All(d => d.Severity == EndlessDesktop.Css.CssSeverity.Warning
+                && d.Message.Contains("комбинатор", StringComparison.Ordinal)),
+            "diags=" + combDiags.Count);
+        Check("css: rightmost compound is applied for combinators",
+            combSel.Count == 2 && combSel[0].Classes.Contains("title") && combSel[1].Classes.Contains("row"),
+            string.Join(",", combSel.Select(s => string.Join("+", s.Classes))));
+
         // :checked / :disabled / :focus-visible.
         var stateTheme = new EndlessDesktop.Css.CssCompiledTheme { Source = "state.css" };
         new EndlessDesktop.Css.CssThemeLoader().LoadText(
@@ -804,6 +843,7 @@ internal static class SelfTest
             .dialog { border-radius: 18px; }
             .button-primary { background: #123456; }
             .text-input { background: #101010; }
+            .scrollbar { scrollbar-width: 14px; scrollbar-min-thumb: 48px; }
             """;
 
         var values = CssTheme.Parse(css, "integration.css");
@@ -845,6 +885,12 @@ internal static class SelfTest
             Check("integration: .text-input background applies", bg.ToArgb() == Color.FromArgb(255, 0x10, 0x10, 0x10).ToArgb(),
                 bg.ToString());
         }
+
+        // Геометрия полосы прокрутки: свойства .scrollbar доезжают до CssSkin (UiKit читает их при пересборке).
+        int barW = EndlessDesktop.Css.CssSkin.Int(EndlessDesktop.Css.CssDom.Scrollbar, "scrollbar-width", 8);
+        Check("integration: .scrollbar scrollbar-width reaches drawing", barW == 14, "barW=" + barW);
+        int minThumb = EndlessDesktop.Css.CssSkin.Int(EndlessDesktop.Css.CssDom.Scrollbar, "scrollbar-min-thumb", 34);
+        Check("integration: .scrollbar scrollbar-min-thumb reaches drawing", minThumb == 48, "minThumb=" + minThumb);
 
         // Типографика: шрифты пересобираются из токенов, а не строкой «Segoe UI» в конструкторе.
         Check("integration: --font-family applied to Sx tables",

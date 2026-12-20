@@ -328,6 +328,7 @@ Color bg = Css.CssSkin.Color("window window-titlebar", "background", Sx.CardDark
 | селекторы классов/id/атрибутов/псевдоклассов у окон, плашки, кнопок, grip | `Form1.Chrome.cs` через `CssSkin` |
 | состояния `:hover`/`:focus`/`:focus-visible`/`:checked`/`:selected` | `CssStateBinder` + `CssSkin` |
 | `.canvas`, `.canvas-grid`, `.canvas-axes`, `.hud`, `.minimap`, `.zone`, `.widget` | `Form1.Render.cs` |
+| `scrollbar-width`, `scrollbar-min-thumb` на `.scrollbar` | `UiKit.CustomScrollPanel` |
 | `.dialog` (радиус окна), `.card`-контролы, `.button*`, `.text-input` | `DialogHelpers.cs`, `UiKit.cs`, `TextField.cs` |
 | `--font-family` и роли типографики (`--font-size-base`, `--title-height`) | `Sx.RebuildFonts()` |
 | `--transition-duration` (появление окон/диалогов), `--animation-speed` | `Form1.Chrome.cs`, `DialogHelpers.cs` |
@@ -336,6 +337,9 @@ Color bg = Css.CssSkin.Color("window window-titlebar", "background", Sx.CardDark
 ### Чего всё ещё нет
 
 - редактора темы в Настройках (тема правится в `.css` руками, live-reload работает);
+- структурных псевдоклассов (`:nth-child`/`:first-child`/`:last-child` для `.list-item` и т.п.) —
+  движок их распознаёт, но DOM-классы им не присваиваются; для списков используйте `[data-*]`-атрибуты;
+- комбинаторов потомков (`.card .title`) — применён самый правый селектор, линтер предупреждает;
 - `@keyframes`/`transform`/`filter` в рантайме (парсер и кривые есть, применение — только в кастомной
   отрисовке и пока не подключено к плашке окна);
 - стилизации содержимого превью окон — его рисует DWM;

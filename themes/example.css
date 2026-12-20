@@ -101,6 +101,9 @@
 .list-item:hover { background: var(--input); }
 .list-item:selected { background: var(--selection-bg); color: var(--selection-text); }
 
+/* Геометрия полосы прокрутки: ширина и минимальная высота ползунка (класс .scrollbar из CssDom). */
+.scrollbar { scrollbar-width: 10px; scrollbar-min-thumb: 40px; }
+
 /* Заголовок окна: подсветка при наведении. */
 .window-titlebar:hover { background: color-mix(in srgb, var(--card), white 6%); }
 

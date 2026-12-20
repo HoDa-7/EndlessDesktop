@@ -23,12 +23,31 @@ public static class CssSelectorParser
             string part = raw.Trim();
             if (part.Length == 0) continue;
 
-            // Берём самый правый составной селектор: .card .title → .title
-            string right = RightmostCompound(part);
-            var sel = ParseCompound(right, position, diagnostics);
+            // Берём самый правый составной селектор: .card .title → .title.
+            // Комбинаторы потомка в WinForms не моделируются — линтер честно предупреждает.
+            if (HasCombinator(part))
+                diagnostics.Add(new CssDiagnostic(CssSeverity.Warning, position,
+                    $"«{part.Trim()}»: комбинаторы не поддерживаются — применён самый правый селектор «{RightmostCompound(part)}»."));
+            var sel = ParseCompound(RightmostCompound(part), position, diagnostics);
             if (!sel.IsEmpty) result.Add(sel);
         }
         return result;
+    }
+
+    private static bool HasCombinator(string selector)
+    {
+        int depth = 0;
+        char quote = '\0';
+        for (int i = 0; i < selector.Length; i++)
+        {
+            char c = selector[i];
+            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') { quote = c; continue; }
+            if (c is '[' or '(') depth++;
+            else if (c is ']' or ')') { if (depth > 0) depth--; }
+            else if (depth == 0 && (c == ' ' || c == '>' || c == '+' || c == '~')) return true;
+        }
+        return false;
     }
 
     private static string RightmostCompound(string selector)

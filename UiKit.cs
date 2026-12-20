@@ -245,6 +245,9 @@ public static class Sx
 
         // Шрифты зависят от токенов — пересобираем, иначе тема не могла менять типографику.
         RebuildFonts();
+
+        // Геометрия полосы прокрутки тоже из темы: панели перестраиваются без пересоздания.
+        CustomScrollPanel.RefreshGeometryAll();
     }
 
     /// Радиусы и отступы вынесены из кода: их можно менять CSS-темой.
@@ -740,8 +743,10 @@ public class CustomScrollPanel : Panel, IMessageFilter
     private int _contentH = 100;
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 15 };
     private bool _drag; private int _dragY; private float _dragStart;
-    private const int BarW = 8, WM_MOUSEWHEEL = 0x20A;
-
+    private int _barW = 8; // тема может переопределить через scrollbar-width
+    private const int WM_MOUSEWHEEL = 0x20A;
+    /// Минимальная высота ползунка (px) — задаётся свойством scrollbar-min-thumb.
+    private int _minThumbH = 34;
     public CustomScrollPanel()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -759,6 +764,7 @@ public class CustomScrollPanel : Panel, IMessageFilter
             Apply(); Invalidate();
         };
         Application.AddMessageFilter(this);
+        lock (_livePanels) _livePanels.Add(this);
     }
 
     private void Hook(Control c)
@@ -799,13 +805,33 @@ public class CustomScrollPanel : Panel, IMessageFilter
         return true;
     }
 
-    protected override void OnResize(EventArgs e) { base.OnResize(e); Content.Width = Math.Max(120, ClientSize.Width - BarW - 14); Recalc(); }
-    private Rectangle Track => new(Width - BarW - 5, 6, BarW, Height - 12);
+    /// Перечитывает геометрию полосы прокрутки из темы (scrollbar-width / scrollbar-min-thumb).
+    /// Вызывается при смене темы, чтобы полосы перестраивались без пересоздания контрола.
+    public void RefreshGeometry()
+    {
+        _barW = Math.Clamp(Css.CssSkin.Int(Css.CssDom.Scrollbar, "scrollbar-width", 8), 4, 24);
+        _minThumbH = Math.Clamp(Css.CssSkin.Int(Css.CssDom.Scrollbar, "scrollbar-min-thumb", 34), 8, 200);
+        Content.Width = Math.Max(120, ClientSize.Width - _barW - 14);
+        Recalc(); Invalidate();
+    }
+
+    /// Реестр живых панелей: смена темы перестраивает геометрию всех полос прокрутки разом.
+    private static readonly System.Collections.Generic.List<CustomScrollPanel> _livePanels = new();
+
+    /// Перестраивает геометрию всех живых панелей (вызывается из ApplyTheme).
+    public static void RefreshGeometryAll()
+    {
+        lock (_livePanels)
+            foreach (var p in _livePanels)
+                if (!p.IsDisposed && p.IsHandleCreated) p.RefreshGeometry();
+    }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Content.Width = Math.Max(120, ClientSize.Width - _barW - 14); Recalc(); }
+    private Rectangle Track => new(Width - _barW - 5, 6, _barW, Height - 12);
     private Rectangle Thumb()
     {
         if (_contentH <= ClientSize.Height) return Rectangle.Empty;
         var t = Track;
-        int h = Math.Max(34, (int)(t.Height * ClientSize.Height / (float)_contentH));
+        int h = Math.Max(_minThumbH, (int)(t.Height * ClientSize.Height / (float)_contentH));
         int y = t.Y + (int)((t.Height - h) * (_offset / Math.Max(1, _contentH - ClientSize.Height)));
         return new Rectangle(t.X, y, t.Width, h);
     }
@@ -832,7 +858,7 @@ public class CustomScrollPanel : Panel, IMessageFilter
         var th = Thumb();
         if (th.IsEmpty) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Sx.Round(th, BarW / 2);
+        using var path = Sx.Round(th, _barW / 2);
         // Полоса прокрутки берёт цвета из --scrollbar-*, а не из ползунков слайдера.
         Color fill = Css.CssSkin.Color(Css.CssDom.ScrollbarThumb, "background",
             _drag ? Sx.ScrollbarThumbHover : Sx.ScrollbarThumb, _drag ? Css.CssState.Active : Css.CssState.Hover);
@@ -841,7 +867,11 @@ public class CustomScrollPanel : Panel, IMessageFilter
     }
     protected override void Dispose(bool d)
     {
-        if (d) { Application.RemoveMessageFilter(this); _anim.Stop(); _anim.Dispose(); }
+        if (d)
+        {
+            lock (_livePanels) _livePanels.Remove(this);
+            Application.RemoveMessageFilter(this); _anim.Stop(); _anim.Dispose();
+        }
         base.Dispose(d);
     }
 }
