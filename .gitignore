@@ -4,3 +4,6 @@ obj/
 *.log
 .backup/
 .acl-recovery/
+
+# Скриншоты генерируются локально: EndlessDesktop.exe --screenshots
+docs/screenshots/
