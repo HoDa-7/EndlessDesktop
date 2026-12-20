@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -241,6 +242,85 @@ internal static class SelfTest
 
         foreach (var line in results) Console.WriteLine(line);
         Console.WriteLine(failed == 0 ? "SELFTEST PASSED" : "SELFTEST FAILED: " + failed);
+        return failed == 0 ? 0 : 1;
+    }
+
+    /// Запуск: EndlessDesktop.exe --screenshots [папка]
+    /// Скриншоты вкладок Настроек в PNG (по умолчанию docs/screenshots/). Реальный путь:
+    /// Show() -> событие Load -> ShowSection, щелчок RoundButton'ом (OnClick -> Tag -> ShowSection),
+    /// как мышью. Форма показывается на секунду (реальная видимость), затем снимок DrawToBitmap.
+    public static int RunSettingsShots(string? dirArg = null)
+    {
+        EnsureUtf8Console();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        string outDir = dirArg ?? Path.Combine(AppPaths.Root, "docs", "screenshots");
+        Directory.CreateDirectory(outDir);
+
+        // Текущая тема пользователя: как у живого приложения, а не дефолт из кода.
+        Lang.SetLanguage("ru");
+
+        var settings = CanvasSettings.Load();
+        int failed = 0;
+
+        var form = new SettingsForm(settings);
+        var nav = new List<RoundButton>();
+        void Collect(Control c)
+        {
+            foreach (Control ch in c.Controls)
+            {
+                if (ch is RoundButton rb && rb.Tag is string) nav.Add(rb);
+                Collect(ch);
+            }
+        }
+        Collect(form);
+        if (nav.Count == 0)
+        {
+            Console.WriteLine("FAIL nav buttons not found");
+            return 1;
+        }
+
+        try
+        {
+            form.Show();
+            Application.DoEvents();
+
+            foreach (var b in nav)
+            {
+                var key = (string)b.Tag!;
+                // Реальный путь: щелчок -> OnClick -> ShowSection((string)Tag).
+                typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.NonPublic)?.Invoke(b, new object[] { EventArgs.Empty });
+                // Прокручиваем петлю: fade-in, DoEvents, отложенные задачи.
+                for (int i = 0; i < 30; i++) Application.DoEvents();
+                Thread.Sleep(450);
+                for (int i = 0; i < 10; i++) Application.DoEvents();
+
+                string path = Path.Combine(outDir, "settings-" + key + ".png");
+                using (var bmp = new Bitmap(Math.Max(1, form.Width), Math.Max(1, form.Height)))
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                    bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                var fi = new FileInfo(path);
+                Console.WriteLine((fi.Length > 0 ? "OK  " : "FAIL") + " " + path + " (" + fi.Length + " bytes)");
+                if (fi.Length == 0) failed++;
+            }
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            Console.WriteLine("FAIL screenshots -> " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { form.Close(); } catch { }
+            form.Dispose();
+        }
+
+        Console.WriteLine(failed == 0 ? "SHOTS OK: " + outDir : "SHOTS FAILED: " + failed);
         return failed == 0 ? 0 : 1;
     }
 

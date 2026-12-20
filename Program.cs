@@ -84,6 +84,16 @@ internal static class Program
             return;
         }
 
+        // Скриншоты вкладок Настроек: `EndlessDesktop.exe --screenshots [папка]`
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--screenshots", StringComparer.OrdinalIgnoreCase))
+        {
+            AppPaths.Init();
+            var args = Environment.GetCommandLineArgs().Skip(1)
+                .Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
+            Environment.ExitCode = SelfTest.RunSettingsShots(args.FirstOrDefault());
+            return;
+        }
+
         using var mutex = new Mutex(true, @"Local\EndlessDesktop_SingleInstance", out bool createdNew);
         if (!createdNew)
         {
