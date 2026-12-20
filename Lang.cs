@@ -101,7 +101,9 @@ public static class Lang
         ["WindowsCount"]="Окон", ["DiscardChanges"]="Отменить несохранённые изменения?",
         ["ImageTooLarge"]="Изображение слишком большое (макс. 50 МБ, 8192×8192)", ["AddText"]="Текст", ["AddImage"]="Фото", ["PresentationEditor"]="Редактор заметки",
         ["Marketplace"]="Магазин модов", ["Install"]="Скачать и установить", ["Loading"]="Загрузка...",
-        ["CompileError"]="Ошибка компиляции мода:", ["ModInstalled"]="Мод успешно установлен!"
+        ["CompileError"]="Ошибка компиляции мода:", ["ModInstalled"]="Мод успешно установлен!",
+        ["IndexFile"]="Файл индекса", ["ModsEmpty"]="Модов пока нет. Загрузите каталог или нажмите «Обновить».",
+        ["IndexFilePh"]="https://.../index.json"
     };
 
     // ── English ────────────────────────────────────────────────
@@ -150,7 +152,9 @@ public static class Lang
         ["WindowsCount"]="Windows", ["DiscardChanges"]="Discard unsaved changes?",
         ["ImageTooLarge"]="Image too large (max 50 MB, 8192×8192)", ["AddText"]="Text", ["AddImage"]="Photo", ["PresentationEditor"]="Note editor",
         ["Marketplace"]="Mod marketplace", ["Install"]="Download & install", ["Loading"]="Loading...",
-        ["CompileError"]="Mod compilation error:", ["ModInstalled"]="Mod installed!"
+        ["CompileError"]="Mod compilation error:", ["ModInstalled"]="Mod installed!",
+        ["IndexFile"]="Index file", ["ModsEmpty"]="No mods yet. Load a catalog or press Refresh.",
+        ["IndexFilePh"]="https://.../index.json"
     };
 
     // ── Українська ─────────────────────────────────────────────

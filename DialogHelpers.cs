@@ -106,24 +106,26 @@ internal static class DialogHelpers
 
     public static Panel CreateFooter(Form form, Action onSave, Action onReset)
     {
-        int height = Math.Max(52, Sx.SpacingLoose * 2 + 16);
+        // Футер-полоса: кнопки 36px, вертикальный отступ ≥16px сверху и снизу.
+        int height = Math.Max(68, Sx.SpacingLoose * 2 + 16);
         var footer = new Panel { Dock = DockStyle.Bottom, Height = height, BackColor = Sx.BgDark };
         Css.CssStateBinder.Attach(footer, Css.CssDom.DialogFooter);
         footer.Paint += (s, e) => { using var pen = new Pen(Sx.Divider); e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
         var save = new RoundButton { Text = Lang.Get("Save"), Variant = RoundButton.Style.Primary, Width = 140, Height = 36 };
         var cancel = new RoundButton { Text = Lang.Get("Cancel"), Width = 120, Height = 36 };
-        var reset = new RoundButton { Text = Lang.Get("Reset"), Width = 120, Height = 36 };
+        var reset = new RoundButton { Text = Lang.Get("Reset"), Width = 120, Height = 36, Variant = RoundButton.Style.Danger };
         save.Click += (s, e) => onSave();
         cancel.Click += (s, e) => { form.DialogResult = DialogResult.Cancel; form.Close(); };
         reset.Click += (s, e) => onReset();
         footer.Resize += (s, e) =>
         {
+            int y = (height - 36) / 2; // кнопки по вертикали по центру полосы
             int saveX = footer.Width - save.Width - 20;
             int cancelX = saveX - cancel.Width - 10;
             reset.Visible = 20 + reset.Width + 10 < cancelX;
-            save.Location = new Point(saveX, 14);
-            cancel.Location = new Point(cancelX, 14);
-            reset.Location = new Point(20, 14);
+            save.Location = new Point(saveX, y);
+            cancel.Location = new Point(cancelX, y);
+            reset.Location = new Point(20, y);
         };
         footer.Controls.AddRange(new Control[] { reset, cancel, save });
         return footer;

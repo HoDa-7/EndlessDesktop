@@ -29,6 +29,16 @@ public class SettingsForm : Form
     private readonly List<HotkeyBox> _hotkeys = new();
     private ListBox _blacklist = null!, _mods = null!;
     private Label _weatherStatus = null!, _modsStatus = null!;
+    private Label _modsEmpty = null!;
+    // Локализованные названия режимов обоев (раньше был голый «Fill»).
+    private static string[] ModeNames => new[]
+    {
+        Lang.Tr("Заполнение", "Fill"),
+        Lang.Tr("Вписать", "Fit"),
+        Lang.Tr("По центру", "Center"),
+        Lang.Tr("Растянуть", "Stretch"),
+        Lang.Tr("Плитка", "Tile"),
+    };
     private bool _loading;
     private string _current = "general";
 
@@ -107,6 +117,8 @@ public class SettingsForm : Form
     {
         var wrap = new Panel { Dock = DockStyle.Fill, Visible = false, BackColor = Sx.BgDark };
         var scroll = new CustomScrollPanel { Dock = DockStyle.Fill, BackColor = Sx.BgDark };
+        // Отступ снизу: последняя карточка не упирается в футер.
+        scroll.BottomPadding = 80;
         wrap.Controls.Add(scroll);
         _sections[key] = wrap;
         _host.Controls.Add(wrap);
@@ -122,24 +134,33 @@ public class SettingsForm : Form
             p.Controls.Add(new Label { Text = hint, Font = Sx.FontSmall, ForeColor = Sx.TextMuted, BackColor = Sx.BgDark, Location = new Point(24, y), AutoSize = true, MaximumSize = new Size(640, 0) });
             y += 28;
         }
-        y += 6;
+        y += 16;
     }
 
     private static Panel Card(Panel p, ref int y, int height, string title)
     {
         var c = new Panel { Location = new Point(24, y), Width = Math.Max(340, p.Width - 60), Height = height, BackColor = Sx.CardDark, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
         c.Paint += (s, e) => { using var pen = new Pen(Sx.BorderDark); e.Graphics.DrawRectangle(pen, 0, 0, c.Width - 1, c.Height - 1); };
-        c.Controls.Add(new Label { Text = title, Font = Sx.FontSubheader, ForeColor = Sx.TextPrimary, BackColor = Sx.CardDark, Location = new Point(16, 12), AutoSize = true });
+        c.Controls.Add(new Label { Text = title, Font = Sx.FontSubheader, ForeColor = Sx.TextMuted, BackColor = Sx.CardDark, Location = new Point(16, 12), AutoSize = true });
         p.Controls.Add(c);
         y += height + 16;
         return c;
     }
 
+    /// Единая сетка строки: label слева, контрол справа (правый край карточки).
     private static int Row(Panel card, string label, Control ctl, int y)
     {
         card.Controls.Add(new Label { Text = label, ForeColor = Sx.TextPrimary, BackColor = Sx.CardDark, Location = new Point(16, y + 6), AutoSize = true, MaximumSize = new Size(340, 0) });
         ctl.Location = new Point(card.Width - ctl.Width - 16, y);
         ctl.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        card.Controls.Add(ctl);
+        return y + 44;
+    }
+
+    private static int RowLeft(Panel card, string label, Control ctl, int y)
+    {
+        card.Controls.Add(new Label { Text = label, ForeColor = Sx.TextPrimary, BackColor = Sx.CardDark, Location = new Point(16, y + 6), AutoSize = true, MaximumSize = new Size(340, 0) });
+        ctl.Location = new Point(16, y);
         card.Controls.Add(ctl);
         return y + 44;
     }
@@ -240,7 +261,7 @@ public class SettingsForm : Form
         var p = Section("general"); int y = 16;
         Header(p.Content, Lang.Get("General"), Lang.Get("RestartRequired"), ref y);
 
-        var c1 = Card(p.Content, ref y, 232, Lang.Get("Behavior")); int r = 44;
+        var c1 = Card(p.Content, ref y, 276, Lang.Tr("Язык и тема", "Language and theme")); int r = 44;
         r = Row(c1, Lang.Get("Language"),
             Combo(Lang.Codes.Select(c => c.Title).ToArray(),
                   () => Array.FindIndex(Lang.Codes, c => c.Code == _draft.Language),
@@ -257,16 +278,16 @@ public class SettingsForm : Form
             CssTheme.WriteExampleIfMissing();
             try { Process.Start("explorer.exe", CssTheme.ThemesFolder); } catch { }
         });
-        openThemes.Location = new Point(16, c1.Height - 44);
-        c1.Controls.Add(openThemes);
-
         r = Row(c1, Lang.Get("AutoTheme"), Tgl(() => _draft.AutoTheme, v =>
         {
             _draft.AutoTheme = v;
             if (v) { _draft.Theme = CanvasSettings.DetectWindowsTheme(); _draft.ApplyThemeDefaults(); Reload(); }
         }), r);
+        // Отдельная FormRow под «Авто-тема»: раньше кнопка висела на подписи и наезжала.
+        openThemes.Location = new Point(16, r);
+        c1.Controls.Add(openThemes);
 
-        var c2 = Card(p.Content, ref y, 264, Lang.Get("Behavior")); r = 44;
+        var c2 = Card(p.Content, ref y, 264, Lang.Tr("Поведение", "Behavior")); r = 44;
         r = Row(c2, Lang.Get("DoubleClick"),
             Combo(new[] { Lang.Get("OpenFile"), Lang.Get("ShowInExplorer") },
                   () => (int)_draft.FileDropAction, i => _draft.FileDropAction = (DropAction)i, false), r);
@@ -293,7 +314,7 @@ public class SettingsForm : Form
         r = Row(c1, Lang.Get("GridColor"), Swatch(() => _draft.GridColor, c => _draft.GridColor = c), r);
         r = Row(c1, Lang.Get("AxisColor"), Swatch(() => _draft.AxisColor, c => _draft.AxisColor = c), r);
 
-        var c2 = Card(p.Content, ref y, 308, Lang.Get("Display")); r = 44;
+        var c2 = Card(p.Content, ref y, 352, Lang.Get("Display")); r = 44;
         r = Row(c2, Lang.Get("GridSize"), Num(20, 2000, () => _draft.GridSize, v => _draft.GridSize = (int)v), r);
         r = Row(c2, Lang.Get("Grid"), Tgl(() => _draft.ShowGrid, v => _draft.ShowGrid = v), r);
         r = Row(c2, Lang.Get("DotGrid"), Tgl(() => _draft.DotGrid, v => _draft.DotGrid = v), r);
@@ -330,7 +351,7 @@ public class SettingsForm : Form
         r = Row(c1, Lang.Get("SnapScreen"), Tgl(() => _draft.SnapToScreen, v => _draft.SnapToScreen = v, false), r);
         r = Row(c1, Lang.Get("SnapTol"), Num(2, 100, () => _draft.SnapTolerance, v => _draft.SnapTolerance = (int)v, false), r);
 
-        var c2 = Card(p.Content, ref y, 308, Lang.Get("Appearance")); r = 44;
+        var c2 = Card(p.Content, ref y, 352, Lang.Tr("Заголовки окон", "Window titles")); r = 44;
         r = Row(c2, Lang.Get("TitleHeight"), Tgl(() => _draft.ShowWindowTitleBar, v => _draft.ShowWindowTitleBar = v), r);
         r = Row(c2, Lang.Get("Font"), Tgl(() => _draft.ShowWindowTitleText, v => _draft.ShowWindowTitleText = v), r);
         r = Row(c2, Lang.Get("TitleHeight"), Num(16, 100, () => _draft.TitleBarHeight, v => _draft.TitleBarHeight = (int)v), r);
@@ -375,7 +396,9 @@ public class SettingsForm : Form
 
         var c1 = Card(p.Content, ref y, 100, Lang.Get("WallFolder"));
         var folder = TextFieldRow(() => _draft.WallpaperFolder, v => _draft.WallpaperFolder = v, 360);
+        // Строка «папка + кнопка…» — контрол под подписью, кнопка справа от поля.
         folder.Location = new Point(16, 44);
+        c1.Controls.Add(new Label { Text = Lang.Get("WallFolder"), ForeColor = Sx.TextPrimary, BackColor = Sx.CardDark, Location = new Point(16, 16), AutoSize = true, MaximumSize = new Size(340, 0) });
         var browse = Btn("...", 44, () =>
         {
             using var d = new FolderBrowserDialog();
@@ -388,9 +411,10 @@ public class SettingsForm : Form
         c1.Controls.AddRange(new Control[] { folder, browse });
 
         var c2 = Card(p.Content, ref y, 176, Lang.Get("Slideshow")); int r = 44;
-        r = Row(c2, Lang.Get("Slideshow"), Tgl(() => _draft.SlideshowEnabled, v => _draft.SlideshowEnabled = v, false), r);
+        // Заголовок карточки уже дублировал подпись строки — строка без подписи.
+        r = RowLeft(c2, "", Tgl(() => _draft.SlideshowEnabled, v => _draft.SlideshowEnabled = v, false), r);
         r = Row(c2, Lang.Get("Interval"), Num(1, 3600, () => _draft.SlideshowIntervalSeconds, v => _draft.SlideshowIntervalSeconds = (int)v, false), r);
-        r = Row(c2, Lang.Get("Mode"), Combo(new[] { "Fill", "Fit", "Center", "Stretch", "Tile" },
+        r = Row(c2, Lang.Get("Mode"), Combo(ModeNames,
             () => (int)_draft.WallpaperMode, i => _draft.WallpaperMode = (WallpaperMode)i), r);
     }
 
@@ -419,7 +443,8 @@ public class SettingsForm : Form
         r = Row(c1, Lang.Get("AnimSpeed"), Num(1, 10, () => _draft.AnimationSpeed, v => _draft.AnimationSpeed = (int)v), r);
 
         var c2 = Card(p.Content, ref y, 132, Lang.Get("AutoSavePos")); r = 44;
-        r = Row(c2, Lang.Get("AutoSavePos"), Tgl(() => _draft.AutoSaveLayout, v => _draft.AutoSaveLayout = v, false), r);
+        // Заголовок карточки дублировал подпись строки — строка без подписи.
+        r = RowLeft(c2, "", Tgl(() => _draft.AutoSaveLayout, v => _draft.AutoSaveLayout = v, false), r);
         r = Row(c2, Lang.Get("Interval"), Num(5, 600, () => _draft.AutoSaveLayoutIntervalSeconds, v => _draft.AutoSaveLayoutIntervalSeconds = (int)v, false), r);
     }
 
@@ -430,11 +455,11 @@ public class SettingsForm : Form
 
         var c1 = Card(p.Content, ref y, 264, Lang.Get("Weather")); int r = 44;
         r = Row(c1, Lang.Get("ZoneName"), TextFieldRow(() => _draft.WeatherCity, v => _draft.WeatherCity = v, 240), r);
-        r = Row(c1, "Latitude", Num(-90, 90, () => (decimal)_draft.WeatherLatitude,
+        r = Row(c1, Lang.Tr("Широта", "Latitude"), Num(-90, 90, () => (decimal)_draft.WeatherLatitude,
             v => { _draft.WeatherLatitude = (double)v; _draft.ApplyRuntimeConfig(); }, false, 130), r);
-        r = Row(c1, "Longitude", Num(-180, 180, () => (decimal)_draft.WeatherLongitude,
+        r = Row(c1, Lang.Tr("Долгота", "Longitude"), Num(-180, 180, () => (decimal)_draft.WeatherLongitude,
             v => { _draft.WeatherLongitude = (double)v; _draft.ApplyRuntimeConfig(); }, false, 130), r);
-        r = Row(c1, "°F", Tgl(() => _draft.WeatherFahrenheit, v => { _draft.WeatherFahrenheit = v; _draft.ApplyRuntimeConfig(); }, false), r);
+        r = Row(c1, Lang.Tr("Ед. температуры (°C/°F)", "Unit (°C/°F)"), Tgl(() => _draft.WeatherFahrenheit, v => { _draft.WeatherFahrenheit = v; _draft.ApplyRuntimeConfig(); }, false), r);
 
         var find = Btn("" + Lang.Get("Search"), 170, async () => await GeocodeAsync());
         find.Location = new Point(16, r);
@@ -443,7 +468,7 @@ public class SettingsForm : Form
             _draft.ApplyRuntimeConfig();
             WeatherService.ForceRefresh();
             await WeatherService.UpdateAsync();
-            _weatherStatus.Text = "Обновлено: " + DateTime.Now.ToString("HH:mm:ss");
+            _weatherStatus.Text = Lang.Tr("Обновлено: ", "Updated: ") + DateTime.Now.ToString("HH:mm:ss");
         });
         refresh.Location = new Point(196, r);
         c1.Controls.AddRange(new Control[] { find, refresh });
@@ -494,9 +519,10 @@ public class SettingsForm : Form
         var p = Section("mods"); int y = 16;
         Header(p.Content, Lang.Get("Marketplace"), "Моды — это .cs файлы. Каталог лежит в %AppData%\\EndlessDesktop\\mods.", ref y);
 
-        var c1 = Card(p.Content, ref y, 100, "index.json");
+        // Заголовок карточки = «Файл индекса»; дублирующего лейбла больше нет.
+        var c1 = Card(p.Content, ref y, 100, Lang.Tr("Файл индекса", "Index file"));
         var url = TextFieldRow(() => _draft.MarketplaceUrl, v => _draft.MarketplaceUrl = v, 420);
-        url.Placeholder = "https://.../index.json";
+        url.Placeholder = Lang.Tr("https://.../index.json", "https://.../index.json");
         url.Location = new Point(16, 44);
         url.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         c1.Controls.Add(url);
@@ -505,7 +531,7 @@ public class SettingsForm : Form
         Row(cUpd, Lang.Tr("Проверять при запуске", "Check on startup"),
             Tgl(() => _draft.AutoCheckModUpdates, v => _draft.AutoCheckModUpdates = v, false), 44);
 
-        var c2 = Card(p.Content, ref y, 300, Lang.Get("Marketplace"));
+        var c2 = Card(p.Content, ref y, 340, Lang.Tr("Список модов", "Installed mods"));
         _mods = new ListBox
         {
             Location = new Point(16, 44), Size = new Size(420, 190),
@@ -514,11 +540,19 @@ public class SettingsForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
         c2.Controls.Add(_mods);
+        _modsEmpty = new Label
+        {
+            Text = Lang.Get("ModsEmpty"), ForeColor = Sx.TextMuted, BackColor = Sx.InputBg,
+            Font = Sx.FontBody, AutoSize = false, Size = new Size(420, 40),
+            Location = new Point(16, 120), TextAlign = ContentAlignment.MiddleCenter,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = true
+        };
+        c2.Controls.Add(_modsEmpty);
 
         var open = Btn("" + Lang.Get("Open"), 130, () => { try { Process.Start("explorer.exe", ModCatalog.Folder); } catch { } });
-        open.Location = new Point(16, 246);
+        open.Location = new Point(16, 286);
         var rescan = Btn(Lang.Get("Refresh"), 130, async () => await RefreshModsListAsync());
-        rescan.Location = new Point(156, 246);
+        rescan.Location = new Point(156, 286);
         var del = Btn(Lang.Get("Delete"), 130, async () =>
         {
             if (_mods.SelectedItem is not ModRow row) return;
@@ -529,7 +563,8 @@ public class SettingsForm : Form
             await ModCatalog.DeleteAsync(row.Info.Id);
             await RefreshModsListAsync();
         });
-        del.Location = new Point(296, 246);
+        del.Location = new Point(296, 286);
+        del.Variant = RoundButton.Style.Danger;
         c2.Controls.AddRange(new Control[] { open, rescan, del });
 
         _modsStatus = new Label
@@ -556,6 +591,7 @@ public class SettingsForm : Form
         _mods.Items.Clear();
         foreach (var m in ModCatalog.All) _mods.Items.Add(new ModRow { Info = m });
         _mods.EndUpdate();
+        _modsEmpty.Visible = ModCatalog.All.Count == 0;
         _modsStatus.Text = $"{ModCatalog.All.Count} модов  ·  {ModCatalog.Folder}";
     }
 

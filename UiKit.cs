@@ -14,6 +14,8 @@ public static class Sx
     public static Color CardDark = Color.FromArgb(33, 33, 39);
     public static Color InputBg = Color.FromArgb(44, 44, 51);
     public static Color BorderDark = Color.FromArgb(58, 58, 66);
+        // Рамка UI-элементов (поля, комбо, вторичные кнопки): ≥3:1 к тёмным фонам — видна на любой теме.
+        public static Color BorderUi = Color.FromArgb(122, 122, 130);
     public static Color TextPrimary = Color.FromArgb(238, 238, 243);
     public static Color TextMuted = Color.FromArgb(152, 152, 162);
     public static Color Accent = Color.FromArgb(96, 205, 255);
@@ -335,7 +337,7 @@ public class RoundButton : Control
         Color bg = _variant switch
         {
             Style.Primary => _down ? Sx.AccentPress : _hover ? Sx.AccentHover : Sx.Accent,
-            Style.Danger => _down ? Sx.ErrorColor : _hover ? Sx.Danger : Sx.Danger,
+            Style.Danger => _down ? Sx.ErrorColor : _hover ? Color.FromArgb(225, 80, 80) : Sx.Danger,
             _ => _down ? Sx.SelectedItem : _hover ? Sx.HoverItem : Sx.TabActiveBg
         };
         if (!Enabled) bg = Sx.DisabledColor;
@@ -345,7 +347,7 @@ public class RoundButton : Control
         using (var b = new SolidBrush(bg)) g.FillPath(b, path);
         if (_variant == Style.Secondary)
         {
-            Color border = Css.CssSkin.Color(classes, "border-color", Sx.BorderDark, state, "button");
+            Color border = Css.CssSkin.Color(classes, "border-color", Sx.BorderUi, state, "button");
             float bw = (float)Css.CssSkin.Number(classes, "border-width", 1.0, state, "button");
             using var path = Sx.Round(r, radius); using var pen = new Pen(border, Math.Max(1f, bw)); g.DrawPath(pen, path);
         }
@@ -423,7 +425,7 @@ public class ModernTextBox : Panel
         int radius = Css.CssSkin.Int(classes, "border-radius", 6, state, "input");
         Color border = Inner.Focused
             ? Css.CssSkin.Color(classes, "border-color", Sx.Accent, state | Css.CssState.Focus, "input")
-            : Css.CssSkin.Color(classes, "border-color", Sx.BorderDark, state, "input");
+            : Css.CssSkin.Color(classes, "border-color", Sx.BorderUi, state, "input");
         using var path = Sx.Round(new Rectangle(0, 0, Width - 1, Height - 1), radius);
         using var pen = new Pen(border, Inner.Focused ? 1.5f : 1f);
         g.DrawPath(pen, path);
@@ -456,14 +458,28 @@ public class ToggleSwitch : Control
         int h = Height - 2, w = Width - 2;
         var state = Css.CssStateBinder.StateOf(this) | (_checked ? Css.CssState.Checked : Css.CssState.None);
         string classes = Css.CssStateBinder.ClassesOf(this);
-        Color track = Css.CssSkin.Color(classes, "background", _checked ? Sx.CheckboxCheck : Sx.CheckboxBg, state);
+        // Тумблер: ON = акцентный трек + БЕЛЫЙ ползунок; OFF = серый трек + белый ползунок.
+        // (Раньше ON был голубой трек + тёмный ползунок — читалось как сломанное состояние.)
+        Color track = Css.CssSkin.Color(classes, "background", _checked ? Sx.Accent : Sx.CheckboxBg, state);
         using (var path = Sx.Round(new Rectangle(1, 1, w, h), h / 2))
         using (var b = new SolidBrush(track)) g.FillPath(b, path);
+        // Видимая рамка трека (≥3:1 к фону) — состояние OFF не сливается с фоном.
+        using (var path = Sx.Round(new Rectangle(1, 1, w, h), h / 2))
+        using (var pen = new Pen(Css.CssSkin.Color(classes, "border-color", _checked ? Sx.AccentHover : Sx.BorderUi, state)))
+            g.DrawPath(pen, path);
         int knob = h - 4;
         int x = 3 + (int)(_pos * (w - knob - 4));
-        Color knobColor = Css.CssSkin.Color(classes, "color", _checked ? Sx.AccentText : Sx.TextPrimary, state);
+        // Ползунок всегда светлый: читается и на акцентном, и на сером треке.
+        Color knobColor = Css.CssSkin.Color(classes, "color", Sx.TextPrimary, state);
         using var kb = new SolidBrush(knobColor);
         g.FillEllipse(kb, x, 3, knob, knob);
+        // Ring фокуса (клавиатурная навигация, focus-visible).
+        if (state.HasFlag(Css.CssState.FocusVisible))
+        {
+            using var fp = Sx.Round(new Rectangle(0, 0, Width, Height), Height / 2);
+            using var pen = new Pen(Sx.FocusRing, 1.5f);
+            g.DrawPath(pen, fp);
+        }
     }
     protected override void Dispose(bool d) { if (d) { _anim.Stop(); _anim.Dispose(); } base.Dispose(d); }
 }
@@ -562,12 +578,23 @@ public class ModernNumeric : Control
 public class ColorSwatch : Control
 {
     private Color _color = Color.White; private bool _hover;
-    public Color SelectedColor { get => _color; set { _color = value; Invalidate(); } }
+    private ToolTip? _tip;
+    public Color SelectedColor { get => _color; set { _color = value; UpdateTooltip(); Invalidate(); } }
     public ColorSwatch()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Size = new Size(70, 26); Cursor = Cursors.Hand;
         Css.CssStateBinder.Attach(this, "swatch");
+        _tip = new ToolTip { InitialDelay = 400, ReshowDelay = 100 };
+        UpdateTooltip();
+    }
+    /// Тултип с точным значением: HEX для непрозрачных, RGBA для полупрозрачных.
+    private void UpdateTooltip()
+    {
+        string text = _color.A < 255
+            ? $"RGBA({_color.R}, {_color.G}, {_color.B}, {_color.A / 255f:0.##})"
+            : $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";
+        if (_tip != null && IsHandleCreated) _tip.SetToolTip(this, text);
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -578,9 +605,14 @@ public class ColorSwatch : Control
         var state = Css.CssStateBinder.StateOf(this);
         string classes = Css.CssStateBinder.ClassesOf(this);
         int radius = Css.CssSkin.Int(classes, "border-radius", 6, state);
-        using (var path = Sx.Round(r, radius)) { g.SetClip(path); Sx.Checker(g, r); g.ResetClip(); }
+        // Шахматка — ТОЛЬКО при alpha<255 (иначе квадрат выглядит «сломанным»);
+        // при непрозрачном цвете — чистый цветной квадрат.
+        if (_color.A < 255)
+        {
+            using (var path = Sx.Round(r, radius)) { g.SetClip(path); Sx.Checker(g, r); g.ResetClip(); }
+        }
         using (var path = Sx.Round(r, radius)) using (var b = new SolidBrush(_color)) g.FillPath(b, path);
-        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.Accent : Sx.BorderDark, state);
+        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.Accent : Sx.BorderUi, state);
         using (var path = Sx.Round(r, radius)) using (var pen = new Pen(border)) g.DrawPath(pen, path);
     }
 }
@@ -634,7 +666,7 @@ public class ModernCombo : Control
         int radius = Css.CssSkin.Int(classes, "border-radius", 6, state);
         Color fill = Css.CssSkin.Color(classes, "background", Sx.InputBg, state);
         using (var path = Sx.Round(r, radius)) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.ScrollbarThumbHover : Sx.BorderDark, state);
+        Color border = Css.CssSkin.Color(classes, "border-color", _hover ? Sx.ScrollbarThumbHover : Sx.BorderUi, state);
         using (var path = Sx.Round(r, radius)) using (var pen = new Pen(border)) g.DrawPath(pen, path);
         Color text = Css.CssSkin.Color(classes, "color", Sx.TextPrimary, state);
         TextRenderer.DrawText(g, SelectedText, Sx.FontBody, new Rectangle(10, 0, Width - 34, Height), text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -744,6 +776,8 @@ public class CustomScrollPanel : Panel, IMessageFilter
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 15 };
     private bool _drag; private int _dragY; private float _dragStart;
     private int _barW = 8; // тема может переопределить через scrollbar-width
+    /// Отступ снизу контента: последняя карточка не упирается в футер.
+    public int BottomPadding { get; set; } = 28;
     private const int WM_MOUSEWHEEL = 0x20A;
     /// Минимальная высота ползунка (px) — задаётся свойством scrollbar-min-thumb.
     private int _minThumbH = 34;
@@ -780,7 +814,7 @@ public class CustomScrollPanel : Panel, IMessageFilter
     {
         int bottom = 0;
         foreach (Control c in Content.Controls) if (c.Visible) bottom = Math.Max(bottom, c.Bottom);
-        _contentH = Math.Max(ClientSize.Height, bottom + 28);
+        _contentH = Math.Max(ClientSize.Height, bottom + BottomPadding);
         Content.Height = _contentH;
         int max = Math.Max(0, _contentH - ClientSize.Height);
         _target = Math.Clamp(_target, 0, max);
