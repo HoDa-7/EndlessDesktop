@@ -164,6 +164,10 @@ public partial class Form1
             LogFrameError("OnPaint", ex);
         }
         _painted = true;
+        // ЕДИНСТВЕННЫЙ писатель DWM-превью: живая камера формы в том же сообщении, что и GDI-хром.
+        // RenderLoop/FlushNow больше не пишут в DWM — раньше два источника (кэш WindowManager и
+        // живая камера) по очереди давали разные rcDestination: дрожь и отставание превью.
+        _wm?.SyncThumbnailsToCamera("paint", _zoom, _pan, camera: "live");
         if (_anim.Busy) KickAnimation();
     }
 

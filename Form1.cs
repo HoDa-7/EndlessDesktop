@@ -88,6 +88,8 @@ public partial class Form1 : Form
     private PointF _hudDragOffset;
     private readonly AnimTable _anim = new();
     private float _frameDt = 1f / 60f;
+    /// Тики RenderLoop (камера/анимация) — счётчик для диагностики частоты анимации.
+    private long _tickCount;
     private bool _inTray;
     private int _modalDepth;
     private Point _cursorPos;
@@ -198,7 +200,12 @@ public partial class Form1 : Form
         ApplySlideshowSettings();
         ApplyAutoSaveSettings();
 
-        if (_settings.StartMinimizedToTray) { Hide(); _inTray = true; }
+        bool bench = Environment.GetCommandLineArgs().Skip(1).Contains("--bench", StringComparer.OrdinalIgnoreCase);
+        Logger.Log($"[OnLoad] StartMinimizedToTray={_settings.StartMinimizedToTray} bench={bench}");
+        if (_settings.StartMinimizedToTray && !bench) { Hide(); _inTray = true; }
+        // --bench: диагностика (замеры DWM) — холст всегда на переднем плане, чтобы синтетический ввод
+        // попадал в EndlessDesktop, а не в окно под ним.
+        if (bench) { ShowFromTray(); BringToFront(); Activate(); Logger.Log("[OnLoad] bench: холст выведен на передний план"); }
 
         KickAnimation();
         await InitModsAsync();
@@ -352,7 +359,7 @@ public partial class Form1 : Form
             _safeTimer = new System.Windows.Forms.Timer { Interval = 16 };
             _safeTimer.Tick += (s, e) =>
             {
-                if (!_frameWanted.IsSet || IsDisposed) return;
+                if (!_frameWanted.IsSet || IsDisposed || _inRenderLoop) return;
                 try { RenderLoop(); }
                 catch (Exception ex) { LogFrameError("RenderLoop(safe)", ex); _frameWanted.Reset(); }
             };
@@ -405,9 +412,14 @@ public partial class Form1 : Form
         try { BeginInvoke(new Action(RenderFrame)); } catch { }
     }
 
+    // Защита от реентранции: DoEvents внутри RenderLoop диспетчеризует отложенные BeginInvoke(RenderFrame);
+    // без флага RenderFrame входил бы в RenderLoop рекурсивно - стек переполнялся (0xC00000FD).
+    private bool _inRenderLoop;
+
     private void RenderFrame()
     {
         if (IsDisposed || !IsHandleCreated) return;
+        if (_inRenderLoop) return;
         if (_drag == DragMode.None && !_flightActive && !_frameWanted.IsSet) { StopFrameTimer(); return; }
         try { RenderLoop(); }
         catch (Exception ex) { LogFrameError("RenderLoop(frame)", ex); }
@@ -420,6 +432,7 @@ public partial class Form1 : Form
         // Теперь кадр рисуется всегда, а очередь разбирается между кадрами и внутри RenderLoop.
         while (_frameWanted.IsSet && !IsDisposed && IsHandleCreated)
         {
+            _inRenderLoop = true;
             try { RenderLoop(); }
             catch (Exception ex)
             {
@@ -427,6 +440,7 @@ public partial class Form1 : Form
                 _frameWanted.Reset();   // сбой в кадре не должен превращаться в бесконечный цикл
                 return;
             }
+            finally { _inRenderLoop = false; }
 
             if (!_frameWanted.IsSet) break;
 
@@ -464,7 +478,10 @@ public partial class Form1 : Form
         _frameWanted.Set();
         // Во время жеста Application.Idle не срабатывает (очередь забита вводом), поэтому кадры
         // должен тянуть высокорезкий таймер — иначе превью «прилипают» к камере и телепортируются после отпускания.
-        if (_drag != DragMode.None || _flightActive) StartFrameTimer();
+        // Кадры нужны и когда камера «догоняет» цель (_targetZoom/_targetPan отличаются от
+        // _zoom/_pan): иначе при зуме Application.Idle не срабатывает под WM_MOUSEWHEEL, кадры
+        // не идут, превью стоят на месте и «догоняют» после отпускания.
+        if (_drag != DragMode.None || _flightActive || _targetZoom != _zoom || _targetPan != _pan) StartFrameTimer();
     }
 
     // ─────────── полёт камеры ───────────
@@ -568,6 +585,7 @@ public partial class Form1 : Form
         float dt = Math.Clamp((float)(now - _lastFrame), 0.001f, 0.05f);
         _lastFrame = now;
         _frameDt = dt;
+        _tickCount++;
 
         bool animating = false;
 
@@ -609,18 +627,29 @@ public partial class Form1 : Form
             animating = true;
         }
 
-        // Превью окон и холст обновляются в ОДНОМ кадре: сначала превью, затем немедленная отрисовка.
-        // Троттлинг превью при перетаскивании убран (он и создавал «отставание окон»).
+        // DWM-превью обновляет ТОЛЬКО OnPaint (единственный писатель rcDestination, живая камера).
+        // Здесь — лишь обновление кэша геометрии превью (для hit-testing/сохранений) и диагностика.
+        // FlushNow/ApplyThumb из RenderLoop убраны: между Sync-вызовами они перетирали dest
+        // кэшем WindowManager — два писателя в очереди давали дрожь и отставание превью.
         bool dragging = _drag is DragMode.Pan or DragMode.MoveWindow or DragMode.ResizeWindow;
         bool thumbAnimating = false;
         if (_wm != null)
         {
             _wm.UpdateThumbnails(_zoom, _pan, ClientSize, dragging);
-            thumbAnimating = _wm.FlushNow();
+            _wm.LogSyncDiagnostics();   // счётчики SyncThumbnailsToCamera и последний HRESULT (sampling)
+            _wm.ReportTickRate(_tickCount);   // частота тиков анимации — сравнить с частотой колеса/WM_PAINT
         }
 
         // Очередь ввода разбирается ДО отрисовки: движение мыши применяется к панораме в этом же кадре.
-        if (NativeMethods.HasPendingMessage()) System.Windows.Forms.Application.DoEvents();
+        // Реентрантность запрещена: DoEvents диспетчеризует и отложенные BeginInvoke(RenderFrame),
+        // а RenderFrame зовёт RenderLoop снова - без защиты получалась неограниченная рекурсия
+        // (stack overflow 0xC00000FD через несколько секунд анимации).
+        if (NativeMethods.HasPendingMessage() && !_inRenderLoop)
+        {
+            _inRenderLoop = true;
+            try { System.Windows.Forms.Application.DoEvents(); }
+            finally { _inRenderLoop = false; }
+        }
 
         Invalidate();
         Update();

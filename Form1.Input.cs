@@ -205,7 +205,11 @@ public partial class Form1
                 _targetPan = _pan;
                 _panVelocity = new PointF(dx / dt, dy / dt);
                 _lastMouse = e.Location; _lastMoveTick = now;
+                // DWM НЕ обновляем здесь: единственный писатель превью — OnPaint (живая камера),
+                // чтобы не было двух писателей rcDestination в очереди (дрожь). UpdateWindow
+                // форсирует WM_PAINT сразу — превью идут кадр в кадр с холстом без лага очереди.
                 Invalidate();
+                Update();
                 return;
 
             case DragMode.Minimap: NavigateMinimap(e.Location); return;
@@ -340,8 +344,25 @@ public partial class Form1
             return;
         }
 
-        _targetZoom = MathF.Max(UiConstants.ZoomEpsilon, _targetZoom * MathF.Exp(e.Delta * 0.0012f));
+        // Потолок ZoomMax: без него ливень колеса разгоняет _targetZoom в ±Infinity, и
+        // геометрия (сетка, ScreenRect) уходит в бесконечность — GDI+ DrawLine бросает
+        // OverflowException, холст падает в OnPaint.
+        _targetZoom = Math.Clamp(_targetZoom * MathF.Exp(e.Delta * 0.0012f), UiConstants.ZoomEpsilon, UiConstants.ZoomMax);
         _targetPan = new PointF(e.X - world.X * _targetZoom, e.Y - world.Y * _targetZoom);
+        // Во время ливня колеса тики анимации голодают: BeginInvoke(RenderFrame) из таймера
+        // встаёт в хвост за потоком WM_MOUSEWHEEL (замер: 1–2 Гц вместо 60) — _zoom замирает
+        // и «догоняет» цель рывками после отпускания. Поэтому камеру ведём ПРЯМО здесь,
+        // событие за событием (аналог пан-пути: live-камера в обработчике ввода) — превью
+        // и холст идут синхронно с колесом. Плавность догоняющего сглаживания (_zoom →
+        // _targetZoom в RenderLoop) сохраняется для хвоста после отпускания.
+        _zoom = _targetZoom;
+        _pan = _targetPan;
+        // DWM НЕ обновляем здесь: единственный писатель превью — OnPaint. Синхронный Sync из
+        // обработчика колеса писал dest от ЦЕЛИ, пока RenderLoop между тиками перетирал dest
+        // кэшем — два источника в очереди давали дрожь. UpdateWindow форсирует WM_PAINT сразу,
+        // не дожидаясь очереди под потоком WM_MOUSEWHEEL.
+        Invalidate();
+        Update();
         KickAnimation();
         ScheduleSave();
     }

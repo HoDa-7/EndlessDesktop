@@ -583,18 +583,28 @@ public class CanvasSettings
     }
 }
 
-/// Общие инварианты холста. Искусственных пределов масштаба нет: остаётся только защита
-/// от нуля/NaN/Infinity (деление на zoom обязано быть безопасным).
+/// Общие инварианты холста. Масштаб ограничен сверху только техническим потолком ZoomMax
+/// (защита от переполнения float-геометрии в GDI+), снизу — порогом ZoomEpsilon; деление на
+/// zoom обязано быть безопасным.
 public static class UiConstants
 {
     /// Технический порог, чтобы `1f / zoom` не ушёл в бесконечность.
     public const float ZoomEpsilon = 0.0001f;
 
-    /// Приводит масштаб к безопасному положительному значению. Сверху не ограничивает.
+    /// Верхний потолок масштаба. Не «искусственное ограничение» ради дизайна, а защита от
+    /// переполнения: при неограниченном zoom (например, от ливня WM_MOUSEWHEEL) ScreenRect и
+    /// геометрия сетки уходят в ±Infinity, а GDI+ DrawLine на бесконечных координатах бросает
+    /// OverflowException — холст начинал падать в OnPaint. 65536× — масштаба в 4 порядка выше
+    /// любого реального зума; ниже него сетка/окна всё ещё корректны, а float-арифметика не
+    /// переполняется.
+    public const float ZoomMax = 65536f;
+
+    /// Приводит масштаб к безопасному положительному значению в диапазоне [ZoomEpsilon, ZoomMax].
     public static float SafeZoom(float zoom)
     {
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return 1f;
         if (zoom < ZoomEpsilon) return ZoomEpsilon;
+        if (zoom > ZoomMax) return ZoomMax;
         return zoom;
     }
 

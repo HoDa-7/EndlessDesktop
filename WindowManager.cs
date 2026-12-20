@@ -651,7 +651,68 @@ public sealed class WindowManager : IDisposable
         }
     }
 
-    private bool ApplyThumb(Entry e)
+    /// Плавная синхронизация всех превью с камерой. Вызывается СИНХРОННО из UI-потока прямо
+    /// из OnMouseMove (Pan) и OnPaint — то есть в том же сообщении, которое сдвинуло камеру,
+    /// а не из хвоста очереди кадрового цикла. ВАЖНО: принимает ЖИВУЮ камеру формы (zoom, pan),
+    /// а не кэш WindowManager: кэш обновляет только RenderLoop, который под потоком WM_MOUSEMOVE
+    /// встаёт в очередь хвостом и отстаёт на кадры — из-за этого dest не менялся, ApplyThumb
+    /// всегда уходил в ранний выход, applied=0, и превью «прыгали» только после остановки мыши.
+    /// camera=«live» обновляет и кэш, чтобы RenderLoop/FlushNow не переписали результат старой камерой.
+    /// Возвращает число фактически применённых обновлений.
+    public int SyncThumbnailsToCamera(string origin, float zoom, PointF pan, string camera = "cache")
+    {
+        if (_entries.Count == 0) return 0;
+        if (camera == "live") { _zoom = zoom; _pan = pan; }
+        _syncCalls++;
+        _syncOriginCalls.TryGetValue(origin, out long c);
+        _syncOriginCalls[origin] = c + 1;
+        long now = Environment.TickCount64;
+        int applied = 0;
+        for (int i = _entries.Count - 1; i >= 0; i--)
+        {
+            var e = _entries[i];
+            if (!NativeMethods.IsWindow(e.Hwnd)) { Remove(e.Hwnd); continue; }
+            if (e.ThumbId == IntPtr.Zero)
+            {
+                if (e.BrokenRecoveryAttempts >= 8 || now < e.NextRecoveryTick) continue;
+                e.BrokenRecoveryAttempts++;
+                e.NextRecoveryTick = now + Math.Min(8000, 400 * e.BrokenRecoveryAttempts);
+                EnsureThumb(e);
+                continue;
+            }
+            e.Dirty = true;   // каждый вызов обязан пересчитать rcDestination из текущей камеры
+            var moved = ApplyThumb(e, origin);
+            if (moved.HasValue) { applied++; if (moved.Value.Left + moved.Value.Right + moved.Value.Top + moved.Value.Bottom > 0) _anyDestMoved = Rectangle.Union(_anyDestMoved, moved.Value); }
+            // Появление (прозрачность) — тоже движение rcDestination по кадрам; здесь не обрабатываем.
+        }
+        _syncApplied += applied;
+        // ШАГ 1 диагностики: DwmFlush полностью отключён (живая камера уже починена — настоящая
+        // причина «прыжков» устранена без принудительного flush). Блок ниже оставлен закомментированным,
+        // чтобы вернуть его на шагах 2–4, если без flush станет хуже.
+        // if ((origin == "pan" || origin == "paint") && applied > 0)
+        // {
+        //     long ft = Environment.TickCount64;
+        //     bool movedEnough = _flushCount == 0 ||
+        //         (Math.Abs(_lastDwmFlushApplied.X - _anyDestMoved.X) >= 1 &&
+        //          Math.Abs(_lastDwmFlushApplied.Y - _anyDestMoved.Y) >= 1);
+        //     if (ft - _lastDwmFlushTick >= 8 && movedEnough)
+        //     {
+        //         NativeMethods.DwmFlush();
+        //         _lastDwmFlushTick = ft;
+        //         _lastDwmFlushApplied = _anyDestMoved;
+        //         _flushCount++;
+        //     }
+        //     _anyDestMoved = Rectangle.Empty;
+        // }
+        _anyDestMoved = Rectangle.Empty;
+        return applied;
+    }
+
+    private bool ApplyThumb(Entry e) => ApplyThumb(e, "loop").HasValue;
+
+    /// Возвращает Some(dest), если DwmUpdateThumbnailProperties реально вызван (и dest изменился),
+    /// None — если сработал ранний выход («ничего не изменилось») или превью отсутствует.
+    private Rectangle? ApplyThumb(Entry e, string origin)
     {
         bool minimized = NativeMethods.IsIconic(e.Hwnd);
         e.IsMinimized = minimized;
@@ -669,7 +730,7 @@ public sealed class WindowManager : IDisposable
         int opacity = (int)Math.Clamp(e.Opacity * appear, 0, 255);
 
         if (dest == e.LastScreenRect && visible == e.LastVisible && opacity == e.LastOpacity)
-        { e.Dirty = appear < 1f; return false; }
+        { e.Dirty = appear < 1f; return null; }
 
         var props = new NativeMethods.DWM_THUMBNAIL_PROPERTIES
         {
@@ -693,19 +754,86 @@ public sealed class WindowManager : IDisposable
             }
         }
 
-        if (NativeMethods.DwmUpdateThumbnailProperties(e.ThumbId, ref props) == 0)
+        int hr = NativeMethods.DwmUpdateThumbnailProperties(e.ThumbId, ref props);
+        if (hr == 0)
         {
             e.LastScreenRect = dest; e.LastVisible = visible; e.LastOpacity = opacity;
             e.IsThumbnailBroken = false; e.BrokenRecoveryAttempts = 0; e.NextRecoveryTick = 0;
             e.Dirty = appear < 1f;
-            return true;
+            return dest;
         }
 
+        // HRESULT не глотаем: DWM отказывает (RDP, выключена композиция, невалидный ThumbId) —
+        // это ровно тот случай, который надо увидеть в логе, а не считать «цикл голодает».
+        LogThumbHr(hr, origin, dest);
         e.IsThumbnailBroken = true;
         e.BrokenRecoveryAttempts++;
         e.NextRecoveryTick = Environment.TickCount64 + Math.Min(8000, 400 * e.BrokenRecoveryAttempts);
         SafeUnregister(e);
-        return true;
+        return dest;
+    }
+
+    // — Диагностика: счётчики вызовов SyncThumbnailsToCamera и HRESULT DwmUpdateThumbnailProperties.
+    private long _syncCalls, _syncApplied, _syncLastLogTick;
+    private long _lastDwmFlushTick;
+    private Rectangle _lastDwmFlushApplied;
+    private Rectangle _anyDestMoved;
+    private int _flushCount;
+    private readonly Dictionary<string, long> _syncOriginCalls = new();
+    private long _hrLastLogTick;
+    private int _hrLastValue;
+
+    private static string HName(int hr) => hr switch
+    {
+        unchecked((int)0x80070057) => "E_INVALIDARG",
+        unchecked((int)0x80070006) => "E_HANDLE",
+        unchecked((int)0x80263001) => "DWM_E_COMPOSITIONDISABLED",
+        unchecked((int)0x80263002) => "DWM_E_NO_REDIRECTION_AVAILABLE",
+        _ => "0x" + ((uint)hr).ToString("X8")
+    };
+
+    /// Печатает HRESULT каждого вызова DwmUpdateThumbnailProperties с sampling'ом:
+    /// при повторяющихся ошибках — раз в секунду, чтобы не забить лог под непрерывный drag.
+    private void LogThumbHr(int hr, string origin, Rectangle dest)
+    {
+        long now = Environment.TickCount64;
+        bool changed = hr != _hrLastValue;
+        if (!changed && now - _hrLastLogTick < 1000) return;
+        _hrLastValue = hr; _hrLastLogTick = now;
+        Logger.Log($"[DWM] DwmUpdateThumbnailProperties hr={HName(hr)} (0x{(uint)hr:X8}) src={origin} dest=({dest.Left},{dest.Top},{dest.Width}x{dest.Height}) calls={_syncCalls} applied={_syncApplied}");
+    }
+
+    /// Счётчики: вызовы SyncThumbnailsToCamera по источникам, успехи ApplyThumb.
+    /// Пишется раз в 2 секунды, только если с прошлого лога что-то происходило.
+    public void LogSyncDiagnostics()
+    {
+        long now = Environment.TickCount64;
+        if (now - _syncLastLogTick < 2000 || _syncCalls == 0) return;
+        _syncLastLogTick = now;
+        _syncOriginCalls.TryGetValue("pan", out long pan);
+        _syncOriginCalls.TryGetValue("paint", out long paint);
+        _syncOriginCalls.TryGetValue("zoom", out long zoom);
+        _syncOriginCalls.TryGetValue("wheel", out long wheel);
+        Logger.Log($"[DWM] Sync calls={_syncCalls} (pan={pan}, paint={paint}, zoom={zoom}, wheel={wheel}) applied={_syncApplied} hrLast={HName(_hrLastValue)} (0x{(uint)_hrLastValue:X8})");
+    }
+
+    // — Частота тиков RenderLoop (камера/анимация): пишется раз в 2 секунды вместе с Sync-диагностикой.
+    private long _tickRateLastTick;
+    private long _tickRateLastCount;
+
+    /// Считает тики RenderLoop за 2 секунды и печатает частоту (тиков/сек) для сравнения
+    /// с частотой колеса (~10–20 событий/с) и WM_PAINT. Вызывается из RenderLoop.
+    public void ReportTickRate(long tickCount)
+    {
+        long now = Environment.TickCount64;
+if (_tickRateLastTick == 0) { _tickRateLastTick = now; _tickRateLastCount = tickCount; return; } // первый вызов: интервал от запуска неинформативен
+if (now - _tickRateLastTick < 2000) return;
+long delta = tickCount - _tickRateLastCount;
+        double secs = (now - _tickRateLastTick) / 1000.0;
+        _tickRateLastTick = now;
+        _tickRateLastCount = tickCount;
+        if (delta == 0) return;
+        Logger.Log($"[DWM] Anim ticks={delta} in {secs:0.0}s ({delta / secs:0.0} Hz)");
     }
 
     // ══════════════════════════════════════════════════════════
